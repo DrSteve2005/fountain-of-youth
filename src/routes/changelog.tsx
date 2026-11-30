@@ -10,11 +10,31 @@ export const Route = createFileRoute("/changelog")({
 
 function ChangelogPage() {
   return (
-    <LegalPage kicker="the spring" title="Changelog" updated="26 November 2026">
+    <LegalPage kicker="the spring" title="Changelog" updated="30 November 2026">
       <p>
         What changed in public. No commit noise. The fountain is still a
         fountain.
       </p>
+
+      <LegalSection title="1.6.1 — 30 November 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            A streak now lifts your jackpot odds on a small spring too. When
+            the well was low the boost was being capped away, so a long
+            streak counted for nothing there while the drink card still
+            showed it. On a fuller spring nothing changes.
+          </li>
+          <li>
+            The sip boost was never affected. A streak still adds up to 25%
+            to an ordinary pour, at every size of spring.
+          </li>
+          <li>
+            The fountain pours properly. Water falls bowl to bowl instead of
+            in thin lines, and the sats drop from the middle bowl into the
+            basin.
+          </li>
+        </ul>
+      </LegalSection>
 
       <LegalSection title="1.6.0 — 26 November 2026">
         <ul className="list-disc space-y-1 pl-5">
