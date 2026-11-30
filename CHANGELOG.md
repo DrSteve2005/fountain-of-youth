@@ -11,6 +11,62 @@ when `DATABASE_URL` is set. Boot also runs idempotent schema guards
 (`ensureGraceSchema`, `ensureHallowSchema`, `ensureFillBlockSchema`) that add
 missing columns and run one-time backfills gated by flags on `faucet_pool`.
 
+## [1.6.1] - 2026-11-30
+
+The jackpot streak boost now works at every pot size, and the well draws water
+instead of hairlines. No schema change, no new limits, no change to the daily
+cap or the band schedule.
+
+### Fixed
+- `jackpotChance` clamped the boosted value back to `JACKPOT_MAX_CHANCE` after
+  applying the streak multiplier. Whenever `base` already sat on that ceiling —
+  any pot at or under 16,000 sats — the entire boost was discarded, and between
+  16,000 and 24,000 it was partly discarded, while `components/claim-card.tsx`
+  and `DrinkerPreview` went on advertising the full `jackpotBoostPct`. A
+  30-day streak on a 9,000-sat pot was shown "+30%" and had the same odds as a
+  first-timer. The ceiling now rises with the streak, so the advertised number
+  is the real one. Small pots move (5% to 7.5% at a maxed 50-day streak on
+  9,000; 4% to 6% on 20,000); mid and large pots are unchanged (0.8% to 1.2%
+  on 100,000, 0.2% to 0.3% on 1,000,000). `payoutBoostPct` was never affected.
+- The water arcs in `components/faucet-well.tsx` ran from the finial straight
+  through the upper bowl down to the mid bowl, so the upper bowl was fed by
+  nothing and the cascade read as three strings crossing the stonework.
+
+### Changed
+- Water in `components/faucet-well.tsx` is a three-tier cascade: finial to
+  upper bowl, upper rim to mid bowl, mid rim to basin. Each tier is a `Stream`
+  of three stacked strokes — a soft halo, a gold body on the new `stream`
+  gradient, and a travelling bright core (`.stream-core`, `aureus-stream` in
+  `styles.css`). `pouring` halves the core's dash cycle (0.8s to 0.4s) and
+  lifts the halo and body opacity, which is what replaces the old
+  `opacity={pouring ? 0.9 : 0.55}` feedback. The 2px `url(#brass)` arcs are
+  gone. Each tier is drawn before the bowl it pours into, so the z-order
+  reads as water entering a basin.
+- Falling coins spawn at the mid bowl instead of the finial. `COINS` is three
+  lanes at 41 / 59 / 64 percent, clear of the pedestal foot (x 148-172) so
+  they land on open liquid rather than stonework, and `aureus-drip` runs
+  55% to 83% in place of 26% to 82%. `.drip-coin-fast` 0.85s to 0.6s to keep
+  the speed over the shorter fall. `LANTERNS` moved to matching lanes.
+- `.stream-core` added to the `prefers-reduced-motion` block, with
+  `stroke-dasharray: none` beside it so a stopped core renders as a solid
+  line and not a frozen dashed one.
+- `lib/faucet-streak.test.ts`: the assertion `jackpotChance(50, 10_000) <=
+  0.05` encoded the old ceiling verbatim and now bounds at `0.05 * 1.5`, with
+  a line asserting the boost actually moves the number on a small pot.
+- Version stamps aligned to v1.6.1: `faq.kicker` and `know.kicker` in all
+  three locales, and the Terms kicker. `faq.updated` and the Terms effective
+  date are 30 November 2026. No wording changed — the FAQ already said a
+  streak "multiplies jackpot odds by up to 1.5x", which the fix above makes
+  true for the first time, and neither page ever quoted an absolute ceiling.
+
+### Added
+- `lib/faucet-jackpot.test.ts`. The load-bearing test asserts, across eight pot
+  sizes and six streak lengths, that `jackpotChance(streak, pot) /
+  jackpotChance(0, pot) - 1` equals `jackpotBoostPct(streak)` exactly — the
+  claim card's number is true by construction, and a future clamp cannot
+  silently eat it again. Also pins the small-pot and large-pot values, bounds
+  everything by the boosted ceiling, and checks the odds rise with the streak.
+
 ## [1.6.0] - 2026-11-26
 
 Malay, the Winter Lights event, and the repo cleanup. No change to pours,

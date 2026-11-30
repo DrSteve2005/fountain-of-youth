@@ -10,7 +10,7 @@ export const Route = createFileRoute("/terms")({
 
 function TermsPage() {
   return (
-    <LegalPage kicker="v1.5.3" title="Terms" updated="Effective 21 November 2026">
+    <LegalPage kicker="v1.6.1" title="Terms" updated="Effective 30 November 2026">
       <p>
         Fountain of Youth is a public Lightning spring. You drink a random
         pour. You may fill it. There is no account. Using the site is agreeing
