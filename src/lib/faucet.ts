@@ -61,7 +61,10 @@ export const FLOOD_SATS = 5_000;
 export const JACKPOT_EV_SATS = 80;
 export const JACKPOT_MIN_CHANCE = 0.002;
 export const JACKPOT_MAX_CHANCE = 0.05;
-/** A streak multiplies jackpot odds. +1% per day, up to +50% (1.5×). */
+/**
+ * A streak multiplies jackpot odds. +1% per day, up to +50% (1.5×).
+ * The ceiling moves with it, so the boost is real at every pot size.
+ */
 export const JACKPOT_STREAK_PER_DAY = 0.01;
 export const JACKPOT_STREAK_CAP = 0.5;
 /** A UTC day may pay this share of the pot, then the spring rests. */
@@ -637,13 +640,23 @@ export function jackpotBoostPct(streak: number): number {
   );
 }
 
-/** Chance of the 10% prize. Smaller on a fat well so one hit cannot empty it. */
+/**
+ * Chance of the 10% prize. Smaller on a fat well so one hit cannot empty it.
+ *
+ * The streak lifts the ceiling as well as the odds. Clamping the boosted
+ * value back to a flat JACKPOT_MAX_CHANCE swallowed the streak entirely
+ * whenever `base` already sat at the cap — every pot under ~16,000, and
+ * partly up to ~24,000 — while the claim card still advertised the boost.
+ * Equivalent to `min(JACKPOT_MAX_CHANCE * boost, base * boost)`, since
+ * `base` is clamped to JACKPOT_MAX_CHANCE on the line above.
+ * Covered by `faucet-jackpot.test.ts`.
+ */
 export function jackpotChance(streak: number, potSats = REFERENCE_POT_SATS): number {
   const pot = Math.max(MIN_CLAIM_SATS, Math.floor(potSats));
   const jackpot = Math.max(MIN_CLAIM_SATS, Math.floor(pot * 0.1));
   const raw = JACKPOT_EV_SATS / jackpot;
   const base = Math.min(JACKPOT_MAX_CHANCE, Math.max(JACKPOT_MIN_CHANCE, raw));
-  return Math.min(JACKPOT_MAX_CHANCE, base * (1 + jackpotBoostPct(streak) / 100));
+  return base * (1 + jackpotBoostPct(streak) / 100);
 }
 
 /** Percent added to a common/uncommon/rare sip. 1 per streak day, cap 25. */

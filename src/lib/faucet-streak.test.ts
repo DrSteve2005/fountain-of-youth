@@ -485,7 +485,11 @@ describe("pour schedule", () => {
     assert.ok(jackpotChance(0, 10_000) > jackpotChance(0, 100_000));
     assert.ok(jackpotChance(0, 100_000) > jackpotChance(0, 1_000_000));
     assert.ok(jackpotChance(0, 1_000_000) >= 0.002);
-    assert.ok(jackpotChance(50, 10_000) <= 0.05);
+    // The ceiling moves with the streak (see jackpotChance). A maxed 50-day
+    // streak on a small pot reaches 5% x 1.5; without this the boost was
+    // clamped away entirely below a ~16,000 pot.
+    assert.ok(jackpotChance(50, 10_000) <= 0.05 * 1.5);
+    assert.ok(jackpotChance(50, 10_000) > jackpotChance(0, 10_000));
     assert.ok(jackpotChance(50, 1_000_000) <= jackpotChance(0, 1_000_000) * 1.5);
   });
 });
