@@ -72,7 +72,7 @@
 
 @keyframes aureus-drip {
   0% {
-    top: 26%;
+    top: 55%;
     scale: 1;
     opacity: 0.95;
   }
@@ -80,10 +80,16 @@
     opacity: 0.9;
   }
   100% {
-    /* Finial → lower basin. Percentage of the well, so it lands on phones. */
-    top: 82%;
+    /* Mid bowl → lower basin. Percentage of the well, so it lands on phones. */
+    top: 83%;
     scale: 0.72;
     opacity: 0;
+  }
+}
+
+@keyframes aureus-stream {
+  to {
+    stroke-dashoffset: -48;
   }
 }
 
@@ -198,7 +204,14 @@
 }
 
 .drip-coin-fast {
-  animation-duration: 0.85s;
+  animation-duration: 0.6s;
+}
+
+/* Travelling bright core of each water stream. Duration is set inline by
+   FaucetWell so it speeds up while pouring. */
+.stream-core {
+  stroke-dasharray: 14 34;
+  animation: aureus-stream 0.8s linear infinite;
 }
 
 .well-ripple {
@@ -259,7 +272,13 @@
   .live-dot,
   .handle-pour,
   .stagger-in > *,
+  .stream-core,
   .gold-shimmer {
     animation: none !important;
+  }
+
+  /* Without this the stopped core would sit frozen as a dashed line. */
+  .stream-core {
+    stroke-dasharray: none;
   }
 }
