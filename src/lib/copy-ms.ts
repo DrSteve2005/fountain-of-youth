@@ -236,7 +236,7 @@ export const ms: Dict = {
   "nav.privacy": "Privasi",
   "nav.terms": "Terma",
   "nav.github": "GitHub",
-  "nav.x": "X",
+  "nav.x": "@FOYBTC",
   "nav.embed": "Benam",
   "nav.home": "Utama",
   "nav.back": "Kembali ke mata air",
