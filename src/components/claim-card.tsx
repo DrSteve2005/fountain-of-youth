@@ -411,11 +411,20 @@ export function ClaimCard({
 
         {cooling && (
           <div className="flex items-center gap-2 text-sm text-muted">
-            <Clock className="size-4 text-gold" aria-hidden />
+            <Clock
+              className={cn(
+                "size-4",
+                isXmasSeason() ? "text-ice" : isHallowSeason() ? "text-ember" : "text-gold",
+              )}
+              aria-hidden
+            />
             <span className="tabular-nums">{t("claim.recharge", { s: seconds })}</span>
             <span className="relative h-1 flex-1 overflow-hidden rounded-full bg-surface-2">
               <span
-                className="absolute inset-y-0 left-0 bg-gold transition-[width] duration-150 ease-out"
+                className={cn(
+                  "absolute inset-y-0 left-0 transition-[width] duration-150 ease-out",
+                  isXmasSeason() ? "bg-ice" : isHallowSeason() ? "bg-ember" : "bg-gold",
+                )}
                 style={{ width: `${Math.round(progress * 100)}%` }}
               />
             </span>
