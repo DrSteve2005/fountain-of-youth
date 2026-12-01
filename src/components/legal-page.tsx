@@ -83,6 +83,14 @@ export function LegalPage({
         >
           {t("nav.github")}
         </a>
+        <a
+          href="https://x.com/FOYBTC"
+          target="_blank"
+          rel="noreferrer"
+          className="hover:text-gold"
+        >
+          {t("nav.x")}
+        </a>
       </footer>
     </div>
   );
