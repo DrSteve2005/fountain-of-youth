@@ -646,12 +646,12 @@ function Home() {
           ) : null}
           {isXmasSeason() ? (
             <div className="mx-auto mt-5 max-w-md rounded-xl bg-surface px-4 py-4 text-center shadow-[var(--shadow-border)]">
-              <p className="font-mono text-[11px] tracking-[0.18em] text-gold uppercase">
+              <p className="font-mono text-[11px] tracking-[0.18em] text-ice uppercase">
                 {xmasNightsLeft() <= 1
                   ? t("xmas.nightsOne")
                   : t("xmas.nights", { n: xmasNightsLeft() })}
               </p>
-              <p className="mt-2 flex items-center justify-center gap-2 font-display text-lg font-semibold tracking-tight text-gold">
+              <p className="mt-2 flex items-center justify-center gap-2 font-display text-lg font-semibold tracking-tight text-ice">
                 <CandleIcon className="size-6" />
                 {t("xmas.kicker")}
               </p>
@@ -682,7 +682,7 @@ function Home() {
                       aria-valuenow={refill}
                     >
                       <div
-                        className="h-full rounded-full bg-gold transition-[width] duration-500"
+                        className="h-full rounded-full bg-ice transition-[width] duration-500"
                         style={{ width: `${Math.round((refill / XMAS_MAX_SATS) * 100)}%` }}
                       />
                     </div>
@@ -865,7 +865,7 @@ function Home() {
             to="/changelog"
             className="text-gold underline-offset-2 hover:underline"
           >
-            v1.6.0
+            v1.6.1
           </Link>
           . {t("footer.blurb")}{" "}
           <button
@@ -918,6 +918,14 @@ function Home() {
             className="text-gold underline-offset-2 hover:underline"
           >
             {t("nav.github")}
+          </a>
+          <a
+            href="https://x.com/FOYBTC"
+            target="_blank"
+            rel="noreferrer"
+            className="text-gold underline-offset-2 hover:underline"
+          >
+            {t("nav.x")}
           </a>
         </nav>
       </main>
