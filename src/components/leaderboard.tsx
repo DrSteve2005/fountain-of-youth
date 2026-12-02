@@ -7,7 +7,6 @@ import {
   Footprints,
   Map as MapIcon,
   Medal,
-  Shield,
   Shrimp,
   Signpost,
 } from "lucide-react";
@@ -394,9 +393,6 @@ export function Leaderboard({
                     <p className="inline-flex items-center gap-1 font-mono text-sm font-medium tabular-nums text-gold">
                       <Flame className="size-3.5" aria-hidden />
                       {t("board.streakShort", { n: row.streak })}
-                      {row.graceToken ? (
-                        <Shield className="size-3.5" aria-hidden />
-                      ) : null}
                     </p>
                     <p className="text-xs text-subtle tabular-nums">
                       {formatSats(row.totalSats, locale)}

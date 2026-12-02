@@ -25,6 +25,7 @@ import {
   createDeposit,
   createPublicTip,
   disconnectWallet,
+  forgiveFarmLine,
   getFaucetState,
   getKeeperWatch,
   getWalletStatus,
@@ -115,6 +116,7 @@ function Home() {
   const [gateOpen, setGateOpen] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
   const [keeperLockMs, setKeeperLockMs] = useState(0);
+  const [forgivingTag, setForgivingTag] = useState<string | null>(null);
   const [deposit, setDeposit] = useState<DepositInvoice | null>(null);
   const [fillOpen, setFillOpen] = useState(false);
   const [fillError, setFillError] = useState<string | null>(null);
@@ -412,6 +414,26 @@ function Home() {
         return;
       }
       void queryClient.invalidateQueries({ queryKey: ["fill-blocks", keeperPhrase] });
+    },
+  });
+
+  const forgiveLineMutation = useMutation({
+    mutationFn: (tag: string) => {
+      setForgivingTag(tag);
+      return forgiveFarmLine({ data: { keeperPhrase, tag } });
+    },
+    onSuccess: (result) => {
+      setForgivingTag(null);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Line forgiven. Its old addresses no longer count.");
+      void queryClient.invalidateQueries({ queryKey: ["keeper-watch", keeperPhrase] });
+    },
+    onError: () => {
+      setForgivingTag(null);
+      toast.error("Could not forgive that line.");
     },
   });
 
@@ -808,6 +830,8 @@ function Home() {
             <KeeperWatch
               watch={watchQuery.data && watchQuery.data.ok ? watchQuery.data : null}
               pending={watchQuery.isLoading}
+              forgiving={forgivingTag}
+              onForgive={(tag) => forgiveLineMutation.mutate(tag)}
             />
           </div>
         ) : null}
@@ -865,7 +889,7 @@ function Home() {
             to="/changelog"
             className="text-gold underline-offset-2 hover:underline"
           >
-            v1.6.1
+            v1.6.2
           </Link>
           . {t("footer.blurb")}{" "}
           <button

@@ -11,6 +11,103 @@ when `DATABASE_URL` is set. Boot also runs idempotent schema guards
 (`ensureGraceSchema`, `ensureHallowSchema`, `ensureFillBlockSchema`) that add
 missing columns and run one-time backfills gated by flags on `faucet_pool`.
 
+## Upgrading to 1.6.2
+
+Run migrations `0027` and `0028` before deploying. `npm run build` applies them
+when `DATABASE_URL` is set, and boot runs `ensureFarmForgiveSchema` and
+`ensureRefusalSchema` as well, so both tables exist whichever lands first. No
+backfill: an empty `faucet_farm_forgiven` means nothing is forgiven, and
+refusal counts start from the deploy, so the first fortnight of the
+`Turned away` table is partial by construction.
+
+## [1.6.2] - 2026-12-02
+
+The gate now counts what it turns away, the keeper can clear one connection's
+history by hand, and the watch shows clusters over the whole book instead of
+losing them after a fortnight. The farm window stays at fourteen days. No
+change to the pour bands, the daily cap, the odds or any badge.
+
+### Changed
+- `FARM_WINDOW_MS` (new, `faucet.ts`) holds the farm window, which `farmMark`
+  previously carried as a local 14-day constant. The value is unchanged at 14
+  days; it moved so the gate and the watch read the same number, and so the
+  reasoning lives beside it. A 40-day window was written and reverted: it does
+  make patient farming expensive — the old window resets every fortnight, so a
+  farmer takes two fresh addresses, waits it out, and repeats, around 52
+  addresses a year all legal under the cap — but `ip_hash` is a hash of the
+  whole address, so every person behind one carrier-grade NAT address is a
+  single connection here. Nigeria's IPv6 adoption is about 5%, so nearly all
+  Nigerian mobile traffic arrives over shared IPv4, and a 40-day window closes
+  such a line to new addresses more or less permanently. Since `farmMark`
+  exempts any address that has ever been paid, the entire cost of a longer
+  window falls on first drinks — on newcomers, who are the point of the
+  faucet — while anyone on IPv6 gets a near-unique, rotatable hash and barely
+  feels the cap at all. Not worth it without numbers, hence `faucet_refusals`
+  below. `IP_DRINKS_PER_DAY` and `farmPuzzleBits` are untouched.
+- `getKeeperWatch`: the `clusters` list is counted over the whole book instead
+  of the trailing fourteen days. A connection that got three or more addresses
+  through used to vanish from the watch two weeks later, which is exactly when
+  it was worth looking at. `WatchCluster` gains `recent` (pours inside the old
+  14-day window, so a dormant cluster reads as dormant), `firstAt` and
+  `forgivenAt`. The row join is bounded at 400 rows now that it is unbounded in
+  time; masks were already capped at 8 per cluster and clusters at 12.
+- `getKeeperWatch`: the per-pour `siblings` figure in `today` uses the gate's
+  own 40-day horizon rather than the watch's 14-day one, so the number shown
+  beside a pour is the number the gate decided on.
+- `components/keeper-watch.tsx`: the Shared connections copy says the count is
+  over the whole book and the gate looks back fourteen days, and each cluster
+  shows `addresses · pours · N in 14d` with a first-to-last date range.
+- `components/leaderboard.tsx`: the grace-token shield is gone from the streak
+  tab, leaving the flame and the day count. `Shield` dropped from the `lucide`
+  import; it had no other use. The mechanic is untouched and still announced
+  where it can be acted on — `claim.graceReady` on the drink card while a token
+  is held, `pour.graceUsed` and `pour.graceEarned` after a pour. A stranger's
+  grace day was never actionable, and the column is read at a glance.
+  `LeaderEntry.graceToken` stays on the type and in the board query, now unread
+  by the UI.
+
+### Added
+- Migration `0028_refusals.sql`: `faucet_refusals (day date, reason text, n
+  integer, primary key (day, reason))`, with `ensureRefusalSchema` running the
+  same DDL at boot. `noteRefusal` upserts a count at each gate that turns a
+  pour away: `farm_closed`, `fresh_closed`, `ip_day_limit`, `dest_day_limit`,
+  `token_cooldown`, `pow_failed`, `day_closed`, `spring_dry`. It swallows its
+  own errors — a counter must never cost anyone a pour — and runs only on the
+  refusal path, so a successful pour pays nothing for it. Counts only: a day, a
+  reason and a number, no address and no connection hash, so Privacy needs no
+  change. The geo-block refusal is deliberately not counted, since it returns
+  before any database work by design.
+- `getKeeperWatch` returns `refusals: WatchRefusal[]` — reason, today, and the
+  same trailing fourteen days as the rest of the watch — rendered as a `Turned
+  away` table in `components/keeper-watch.tsx` above Shared connections. This
+  is the denominator the watch never had: `ip_day_limit` and `farm_closed`
+  climbing while `New today` stays flat is the limits eating newcomers, which
+  previously looked exactly like a quiet week.
+- Migration `0027_farm_forgive.sql`: `faucet_farm_forgiven (ip_hash primary
+  key, forgiven_at timestamptz)`. One row per forgiven connection.
+  `ensureFarmForgiveSchema` runs the same DDL at boot, so the file is safe to
+  apply before or after deploy.
+- `forgiveFarmLine` (`faucet-api.ts`), keeper-gated through `keeperMatches` like
+  the fill-block functions. It takes the six-character tag the watch shows and
+  resolves it to a full `ip_hash` server-side with a `like` prefix match, so no
+  connection hash is ever sent to the browser. The tag is hex-validated; a
+  prefix matching two lines forgives nothing and says so rather than guessing.
+  Upsert sets `forgiven_at = now()`, so forgiving twice is a reset, not an
+  error.
+- `farmMark` floors its window at a line's `forgiven_at`:
+  `created_at >= greatest(since, coalesce(forgiven_at, to_timestamp(0)))`, as a
+  subselect inside the existing count rather than a second query, since this
+  runs on every challenge and every pour. Forgiveness is scoped to the farm cap
+  alone — `takeDayLock` and `IP_DRINKS_PER_DAY` still hold, so a forgiven line
+  cannot take more than two pours a day either way, and it is a point in time,
+  not an exemption: the line gets two addresses again and the gate closes
+  behind them.
+- A per-cluster button in `components/keeper-watch.tsx` ("Forgive this line", or
+  "Forgive again" once `forgivenAt` is set), wired in `routes/index.tsx` through
+  `forgiveLineMutation`, which invalidates the `keeper-watch` query and toasts
+  the outcome. The props are optional, so the component still renders read-only
+  without them.
+
 ## [1.6.1] - 2026-11-30
 
 The jackpot streak boost now works at every pot size, and the well draws water
