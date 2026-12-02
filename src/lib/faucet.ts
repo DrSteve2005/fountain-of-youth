@@ -11,8 +11,22 @@ export const DEST_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 export const MAX_CLAIMS_PER_DAY = 500;
 /** Shared NAT / building Wi‑Fi: two drinkers a UTC day, not a wallet farm. */
 export const IP_DRINKS_PER_DAY = 2;
-/** Other paid addresses on one connection, over two weeks, before a new name is turned away. */
+/** Other paid addresses on one connection, inside the farm window, before a new name is turned away. */
 export const FARM_ADDRESS_CAP = 2;
+/**
+ * How far back the sibling count looks. Fourteen days, deliberately short.
+ * A longer window does stop a patient farmer, but `ip_hash` is a hash of the
+ * whole address, so on carrier-grade NAT — most of Nigeria, Malaysia and
+ * anywhere else mobile IPv4 is shared by thousands — every one of those
+ * people is a single connection here. Widening the window closes a shared
+ * carrier line to new addresses more or less for good, and the people it
+ * turns away first are newcomers who have done nothing. Someone on IPv6
+ * gets a near-unique hash and can rotate it anyway, so the cost of a long
+ * window falls almost entirely on the audience this faucet is for.
+ * `faucet_refusals` counts what the gate turns away, so this number can be
+ * argued from data rather than from guesses.
+ */
+export const FARM_WINDOW_MS = 14 * 86_400_000;
 /** Share of the day's ordinary budget kept for first drinks. The rest stays for names that already drank. */
 export const FRESH_DAY_SHARE = 1 / 3;
 
@@ -274,12 +288,26 @@ export type WatchPour = {
   siblings: number;
 };
 
+/** One reason the gate turned a pour away, counted per UTC day. */
+export type WatchRefusal = {
+  reason: string;
+  today: number;
+  window: number;
+};
+
 export type WatchCluster = {
   tag: string;
+  /** Distinct paid addresses ever seen on this connection, window or no. */
   addresses: number;
+  /** Paid pours ever. */
   pours: number;
+  /** Paid pours in the last fourteen days, so a dead cluster reads as dead. */
+  recent: number;
   masks: string[];
+  firstAt: string;
   lastAt: string;
+  /** When the keeper last forgave this line, if ever. Pours before it do not count. */
+  forgivenAt: string | null;
 };
 
 export type KeeperWatch = {
@@ -291,6 +319,8 @@ export type KeeperWatch = {
   days: WatchDay[];
   today: WatchPour[];
   clusters: WatchCluster[];
+  /** Refused pours by reason: today, and over the same fourteen days. */
+  refusals: WatchRefusal[];
 };
 
 export type DepositInvoice = {

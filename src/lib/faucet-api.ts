@@ -8,6 +8,7 @@ import {
   IP_COOLDOWN_MS,
   IP_DRINKS_PER_DAY,
   FARM_ADDRESS_CAP,
+  FARM_WINDOW_MS,
   freshDayBudget,
   farmPuzzleBits,
   LEGACY_LIMIT,
@@ -36,6 +37,7 @@ import {
   type WatchCluster,
   type WatchDay,
   type WatchPour,
+  type WatchRefusal,
   streakBoardSince,
   trustedLastDrink,
   isHallowSeason,
@@ -1870,9 +1872,64 @@ export const lookupDrinker = createServerFn({ method: "POST" })
     };
   });
 
-const FARM_WINDOW_MS = 14 * 86_400_000;
 const FARM_CLOSED =
   "This connection has opened enough new addresses. Drink from one that already knows the spring.";
+
+/**
+ * Reasons the gate turns a pour away. Only successful pours land in
+ * `faucet_claims`, so without this a quiet day and a day of limits eating
+ * real newcomers look identical from the watch. Counts only: a day, a reason
+ * and a number, no address and no connection. See
+ * `migrations/0028_refusals.sql`.
+ */
+async function ensureRefusalSchema(sql: Sql): Promise<void> {
+  await sql.query(`
+    create table if not exists faucet_refusals (
+      day date not null,
+      reason text not null,
+      n integer not null default 0,
+      primary key (day, reason)
+    )
+  `);
+}
+
+type RefusalReason =
+  | "farm_closed"
+  | "fresh_closed"
+  | "ip_day_limit"
+  | "dest_day_limit"
+  | "token_cooldown"
+  | "pow_failed"
+  | "day_closed"
+  | "spring_dry";
+
+/** Count one refusal. Never throws: a counter must not cost anyone a pour. */
+async function noteRefusal(sql: Sql, reason: RefusalReason): Promise<void> {
+  try {
+    await ensureRefusalSchema(sql);
+    await sql`
+      insert into faucet_refusals (day, reason, n)
+      values (${utcDateString()}::date, ${reason}, 1)
+      on conflict (day, reason) do update set n = faucet_refusals.n + 1
+    `;
+  } catch {
+    /* counting is best effort */
+  }
+}
+
+/**
+ * Lines the keeper has forgiven. One row per connection: pours before
+ * `forgiven_at` no longer count toward the farm cap. See
+ * `migrations/0027_farm_forgive.sql`.
+ */
+async function ensureFarmForgiveSchema(sql: Sql): Promise<void> {
+  await sql.query(`
+    create table if not exists faucet_farm_forgiven (
+      ip_hash text primary key,
+      forgiven_at timestamptz not null default now()
+    )
+  `);
+}
 const FRESH_CLOSED =
   "The spring has paid enough first drinks today. Come back tomorrow, or drink from one that already knows it.";
 
@@ -1922,7 +1979,11 @@ async function farmMark(
     `
   )[0];
   if (known) return { fresh: false, siblings: 0 };
+  // Forty days, not a fortnight: long enough that waiting it out is not worth
+  // a farmer's patience, short enough to forgive a recycled carrier-NAT line.
+  // A keeper's forgiveness mark moves that horizon forward for one line.
   const since = new Date(Date.now() - FARM_WINDOW_MS);
+  await ensureFarmForgiveSchema(sql);
   const row = (
     await sql<{ n: number }>`
       select count(distinct destination_hash)::int as n
@@ -1931,7 +1992,13 @@ async function farmMark(
         and ip_hash = ${ipHash}
         and destination_hash is not null
         and destination_hash <> ${destHash}
-        and created_at >= ${since}
+        and created_at >= greatest(
+          ${since}::timestamptz,
+          coalesce(
+            (select forgiven_at from faucet_farm_forgiven where ip_hash = ${ipHash}),
+            to_timestamp(0)
+          )
+        )
     `
   )[0];
   return { fresh: true, siblings: Number(row?.n ?? 0) };
@@ -1969,6 +2036,7 @@ export const createChallenge = createServerFn({ method: "POST" })
         );
         const farm = await farmMark(sql, ipHash, destHash);
         if (farm.fresh && farm.siblings >= FARM_ADDRESS_CAP) {
+          await noteRefusal(sql, "farm_closed");
           return { ok: false, error: FARM_CLOSED };
         }
         if (farm.fresh && (await freshDayFull(sql, utcDayStart()))) {
@@ -2081,6 +2149,7 @@ export const claimSats = createServerFn({ method: "POST" })
     }
     const difficulty = Number(challenge.difficulty) || POW_DIFFICULTY;
     if (!(await verifyPow(data.challengeId, data.nonce, difficulty))) {
+      await noteRefusal(sql, "pow_failed");
       return { ok: false, error: "The spring puzzle failed. Try again." };
     }
     if (Date.now() - new Date(challenge.created_at).getTime() > POW_TTL_MS) {
@@ -2100,6 +2169,7 @@ export const claimSats = createServerFn({ method: "POST" })
     if (lastToken[0]) {
       const wait = retryMs(lastToken[0].created_at, COOLDOWN_MS);
       if (wait > 0) {
+        await noteRefusal(sql, "token_cooldown");
         return {
           ok: false,
           error: "The spring is recharging. Try again in a moment.",
@@ -2115,6 +2185,7 @@ export const claimSats = createServerFn({ method: "POST" })
       `
     )[0];
     if (Number(ipToday?.n ?? 0) >= IP_DRINKS_PER_DAY) {
+      await noteRefusal(sql, "ip_day_limit");
       return {
         ok: false,
         error:
@@ -2129,6 +2200,7 @@ export const claimSats = createServerFn({ method: "POST" })
       `
     )[0];
     if (Number(destToday?.n ?? 0) >= 1) {
+      await noteRefusal(sql, "dest_day_limit");
       return {
         ok: false,
         error: "That Lightning address already drank today.",
@@ -2136,13 +2208,16 @@ export const claimSats = createServerFn({ method: "POST" })
     }
     const farm = await farmMark(sql, ipHash, destHash);
     if (farm.fresh && farm.siblings >= FARM_ADDRESS_CAP) {
+      await noteRefusal(sql, "farm_closed");
       return { ok: false, error: FARM_CLOSED };
     }
     if (farm.fresh && (await freshDayFull(sql, dayStart))) {
+      await noteRefusal(sql, "fresh_closed");
       return { ok: false, error: FRESH_CLOSED };
     }
     const needed = farmPuzzleBits(POW_DIFFICULTY, farm.siblings, farm.fresh);
     if (difficulty < needed) {
+      await noteRefusal(sql, "pow_failed");
       return { ok: false, error: "The puzzle was too light. Try the pour again." };
     }
     if (wantedName.name) {
@@ -2159,6 +2234,7 @@ export const claimSats = createServerFn({ method: "POST" })
     }
     const daily = await todayPaidSats(sql, dayStart);
     if (daily.count >= MAX_CLAIMS_PER_DAY) {
+      await noteRefusal(sql, "day_closed");
       return holdStreakForCap(
         sql,
         destHash,
@@ -2177,6 +2253,7 @@ export const claimSats = createServerFn({ method: "POST" })
     // once less than one minimum pour is left (see dayHasRoom).
     const dayRoom = dayOrdinaryRoom(budget, daily.all, daily.ordinary);
     if (!dayHasRoom(dayRoom)) {
+      await noteRefusal(sql, "day_closed");
       return holdStreakForCap(
         sql,
         destHash,
@@ -2185,6 +2262,7 @@ export const claimSats = createServerFn({ method: "POST" })
       );
     }
     if (budget < MIN_CLAIM_SATS) {
+      await noteRefusal(sql, "spring_dry");
       await syncSpringFromPool(sql);
       return holdStreakForCap(
         sql,
@@ -2257,6 +2335,7 @@ export const claimSats = createServerFn({ method: "POST" })
     const mask = maskDestination(data.destination, "lightning");
     const destLocked = await takeDayLock(sql, "dest", destHash, drinkUtc);
     if (!destLocked) {
+      await noteRefusal(sql, "dest_day_limit");
       return { ok: false, error: "That Lightning address already drank today." };
     }
     const ipLocked = await takeDayLock(
@@ -2267,6 +2346,7 @@ export const claimSats = createServerFn({ method: "POST" })
       IP_DRINKS_PER_DAY,
     );
     if (!ipLocked) {
+      await noteRefusal(sql, "ip_day_limit");
       await releaseDayLock(sql, "dest", destHash, drinkUtc);
       return {
         ok: false,
@@ -2506,6 +2586,10 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
     const sql = await getSql();
     const dayStart = utcDayStart();
     const since = new Date(dayStart.getTime() - 13 * 86_400_000);
+    // The gate's own horizon, so the watch shows the number it decided on.
+    const farmSince = new Date(Date.now() - FARM_WINDOW_MS);
+    await ensureFarmForgiveSchema(sql);
+    await ensureRefusalSchema(sql);
     const today = utcDateString();
 
     const daily = await sql<{
@@ -2581,7 +2665,7 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
         select ip_hash, count(distinct destination_hash)::int as siblings
         from faucet_claims
         where paid = true
-          and created_at >= ${since}
+          and created_at >= ${farmSince}
           and coalesce(ip_hash, '') <> ''
           and destination_hash is not null
         group by 1
@@ -2606,7 +2690,10 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
       ip_hash: string;
       addresses: number;
       pours: number;
+      recent: number;
+      first_at: Date | string;
       last_at: Date | string;
+      forgiven_at: Date | string | null;
       destination_mask: string;
     }>`
       with spans as (
@@ -2614,22 +2701,32 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
           ip_hash,
           count(distinct destination_hash)::int as addresses,
           count(*)::int as pours,
+          count(*) filter (where created_at >= ${since})::int as recent,
+          min(created_at) as first_at,
           max(created_at) as last_at
         from faucet_claims
         where paid = true
-          and created_at >= ${since}
           and coalesce(ip_hash, '') <> ''
           and destination_hash is not null
         group by 1
         having count(distinct destination_hash) >= 3
       )
-      select s.ip_hash, s.addresses, s.pours, s.last_at, c.destination_mask
+      select
+        s.ip_hash,
+        s.addresses,
+        s.pours,
+        s.recent,
+        s.first_at,
+        s.last_at,
+        g.forgiven_at,
+        c.destination_mask
       from spans s
       join faucet_claims c
         on c.ip_hash = s.ip_hash
         and c.paid = true
-        and c.created_at >= ${since}
-      order by s.addresses desc, s.pours desc, c.created_at desc
+      left join faucet_farm_forgiven g on g.ip_hash = s.ip_hash
+      order by s.recent desc, s.addresses desc, s.pours desc, c.created_at desc
+      limit 400
     `;
     const clustered = new Map<string, WatchCluster>();
     for (const row of clusterRows) {
@@ -2640,11 +2737,21 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
           tag,
           addresses: Number(row.addresses),
           pours: Number(row.pours),
+          recent: Number(row.recent),
           masks: [],
+          firstAt:
+            row.first_at instanceof Date
+              ? row.first_at.toISOString()
+              : new Date(row.first_at).toISOString(),
           lastAt:
             row.last_at instanceof Date
               ? row.last_at.toISOString()
               : new Date(row.last_at).toISOString(),
+          forgivenAt: row.forgiven_at
+            ? row.forgiven_at instanceof Date
+              ? row.forgiven_at.toISOString()
+              : new Date(row.forgiven_at).toISOString()
+            : null,
         };
         clustered.set(row.ip_hash, cluster);
       }
@@ -2665,6 +2772,26 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
       tag: row.tag || "—",
       siblings: Number(row.siblings),
     }));
+    const refusalRows = await sql<{
+      reason: string;
+      today: number;
+      window: number;
+    }>`
+      select
+        reason,
+        coalesce(sum(n) filter (where day = ${today}::date), 0)::int as today,
+        coalesce(sum(n), 0)::int as window
+      from faucet_refusals
+      where day >= ${since}::date
+      group by 1
+      order by window desc, reason asc
+    `;
+    const refusals: WatchRefusal[] = refusalRows.map((row) => ({
+      reason: String(row.reason),
+      today: Number(row.today),
+      window: Number(row.window),
+    }));
+
     const head = days[0];
     return {
       ok: true,
@@ -2675,6 +2802,7 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
       days,
       today: todayList,
       clusters: [...clustered.values()].slice(0, 12),
+      refusals,
     };
   });
 
@@ -2802,6 +2930,72 @@ export const setMaintenance = createServerFn({ method: "POST" })
         where id = 1
       `;
       return { ok: true, maintenance: false };
+    },
+  );
+
+/**
+ * Forgive one line: pours before now stop counting toward the farm cap, so a
+ * recycled carrier-NAT address can open names again. Identified by the six-
+ * character tag the watch shows, resolved to a full hash here — the hash
+ * itself never leaves the server. An ambiguous tag forgives nothing.
+ */
+export const forgiveFarmLine = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      keeperPhrase: z.string().min(1).max(80),
+      tag: z
+        .string()
+        .trim()
+        .min(4)
+        .max(64)
+        .regex(/^[0-9a-fA-F]+$/, "A tag is hex."),
+    }),
+  )
+  .handler(
+    async ({
+      data,
+    }): Promise<{ ok: true; forgivenAt: string } | { ok: false; error: string }> => {
+      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      if (!keeperCheck.ok) {
+        return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
+      }
+      const sql = await getSql();
+      await ensureFarmForgiveSchema(sql);
+      const tag = data.tag.toLowerCase();
+      const matches = await sql<{ ip_hash: string }>`
+        select distinct ip_hash
+        from faucet_claims
+        where paid = true
+          and coalesce(ip_hash, '') <> ''
+          and ip_hash like ${tag + "%"}
+        limit 2
+      `;
+      if (matches.length === 0) {
+        return { ok: false, error: "No line with that tag." };
+      }
+      if (matches.length > 1) {
+        return {
+          ok: false,
+          error: "That tag matches more than one line. Nothing forgiven.",
+        };
+      }
+      const ipHash = matches[0]!.ip_hash;
+      const row = (
+        await sql<{ forgiven_at: Date | string }>`
+          insert into faucet_farm_forgiven (ip_hash, forgiven_at)
+          values (${ipHash}, now())
+          on conflict (ip_hash) do update set forgiven_at = now()
+          returning forgiven_at
+        `
+      )[0];
+      const forgivenAt = row?.forgiven_at;
+      return {
+        ok: true,
+        forgivenAt:
+          forgivenAt instanceof Date
+            ? forgivenAt.toISOString()
+            : new Date(forgivenAt ?? Date.now()).toISOString(),
+      };
     },
   );
 

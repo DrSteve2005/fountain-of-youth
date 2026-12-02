@@ -10,11 +10,34 @@ export const Route = createFileRoute("/changelog")({
 
 function ChangelogPage() {
   return (
-    <LegalPage kicker="the spring" title="Changelog" updated="30 November 2026">
+    <LegalPage kicker="the spring" title="Changelog" updated="2 December 2026">
       <p>
         What changed in public. No commit noise. The fountain is still a
         fountain.
       </p>
+
+      <LegalSection title="1.6.2 — 2 December 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            If you share a mobile connection with thousands of other people, as
+            many networks do, the spring can turn you away for something
+            someone else did on that line. Write to the keeper — the feedback
+            page has the address — and it can now be cleared by hand. The
+            address you drink to is never the thing being blocked.
+          </li>
+          <li>
+            The keeper can now see how often the spring says no, and why. Counts
+            only, by reason, for a day at a time. No addresses, no connections,
+            nothing that says it was you. It is there so the limits can be
+            loosened where they are turning away real people.
+          </li>
+          <li>
+            Nothing changed in the pour, and no limit got tighter. Same bands,
+            same two drinks a day on a shared line, same jackpot odds, same
+            badges, same streaks.
+          </li>
+        </ul>
+      </LegalSection>
 
       <LegalSection title="1.6.1 — 30 November 2026">
         <ul className="list-disc space-y-1 pl-5">
