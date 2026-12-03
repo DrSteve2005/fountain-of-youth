@@ -2780,11 +2780,11 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
       select
         reason,
         coalesce(sum(n) filter (where day = ${today}::date), 0)::int as today,
-        coalesce(sum(n), 0)::int as window
+        coalesce(sum(n), 0)::int as "window"
       from faucet_refusals
       where day >= ${since}::date
       group by 1
-      order by window desc, reason asc
+      order by "window" desc, reason asc
     `;
     const refusals: WatchRefusal[] = refusalRows.map((row) => ({
       reason: String(row.reason),
