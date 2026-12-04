@@ -415,6 +415,33 @@ export function jackpotSatsForPot(potSats: number): number {
   return pourSchedule(potSats)[0]!.min;
 }
 
+/**
+ * The smallest sip the schedule can roll at this pot: the common band's floor.
+ *
+ * The day gate uses this rather than MIN_CLAIM_SATS so the release schedule and
+ * the pour schedule do not fight each other. A slice holding 24 sats would
+ * otherwise let a rare roll through and shrink it to 24, which pays out a
+ * minimum sip, labels it common, and quietly flattens every band the pour
+ * schedule draws. Better to wait the few minutes for a whole sip.
+ */
+export function minOrdinaryPour(potSats: number): number {
+  const common = pourSchedule(potSats).find((b) => b.tier === "common");
+  return Math.max(MIN_CLAIM_SATS, common?.min ?? MIN_CLAIM_SATS);
+}
+
+/**
+ * What the day gate asks for before it will pour: a whole common sip, but never
+ * more than the basin can ever hold. Without the second clamp a pot whose
+ * smallest sip exceeded its basin would refuse every drink forever.
+ */
+export function dayPourFloor(potSats: number): number {
+  const budget = dailyPourBudget(potSats);
+  return Math.max(
+    MIN_CLAIM_SATS,
+    Math.min(minOrdinaryPour(potSats), releaseBurstSats(budget)),
+  );
+}
+
 export function rollPour(
   maxPayable: number,
   streak: number,
@@ -620,7 +647,7 @@ export function clearRefCode(): void {
   }
 }
 
-/** Sats the spring may pay out in one UTC day. Fifteen percent of the pot. */
+/** Sats the spring may pay out in one UTC day. Thirty percent of the pot. */
 export function dailyPourBudget(potSats: number): number {
   const pot = Math.max(0, Math.floor(potSats));
   return Math.max(MIN_CLAIM_SATS, Math.floor(pot * DAILY_POT_SLICE));
@@ -631,11 +658,93 @@ export function dailyCapApplies(potSats: number): boolean {
   return Math.floor(potSats) >= SMALL_POT_FREE;
 }
 
+/** Milliseconds in a UTC day. */
+export const DAY_MS = 86_400_000;
+
 /**
- * Ordinary (non-jackpot) sats the spring may still pay today. Infinity while the
- * 30% day is off. The jackpot does not count against this room.
+ * The day's budget is not handed over at midnight. It trickles in evenly across
+ * the UTC day, so nobody can take the day by being awake at the reset — which
+ * is 01:00 CET and was being drained inside two hours.
+ *
+ * The trickle is flat rather than weighted toward any hour. Traffic is split
+ * between Nigeria (UTC+1) and the United States (UTC-5..-8), and between those
+ * two there is no hour of the day when nobody who matters is awake, so
+ * favouring one window would only move the problem onto the other region.
+ *
+ * This much of the budget may stand unclaimed at any moment, so someone
+ * arriving at a random minute finds a drink waiting rather than an empty slice.
  */
-export function dayOrdinaryRoom(
+export const RELEASE_BURST_MS = 2 * 3_600_000;
+
+/** A puddle smaller than this is not worth the trip, so the burst never falls under it. */
+export const RELEASE_FLOOR_POURS = 5;
+
+/**
+ * The most that may stand unclaimed. Without this cap a quiet stretch would
+ * pile the whole day's budget back up and the next visitor would drink it,
+ * which is the behaviour this schedule exists to stop. On a small pot the floor
+ * keeps the standing puddle worth arriving for; it does not raise the day's
+ * total, only how much of it can sit in the basin at once.
+ */
+export function releaseBurstSats(dayBudget: number): number {
+  return Math.max(
+    RELEASE_FLOOR_POURS * MIN_CLAIM_SATS,
+    Math.floor(Math.max(0, dayBudget) * (RELEASE_BURST_MS / DAY_MS)),
+  );
+}
+
+/** Milliseconds elapsed since 00:00 UTC, clamped to the day. */
+export function msIntoUtcDay(now = new Date()): number {
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return Math.max(0, Math.min(DAY_MS, now.getTime() - midnight));
+}
+
+/** One paid ordinary pour: when it happened and what it cost. */
+export type PourMark = { at: number | Date; amount: number };
+
+const millis = (at: number | Date): number =>
+  typeof at === "number" ? at : at.getTime();
+
+/**
+ * How much the basin holds right now.
+ *
+ * This is a bucket, not a running total. It fills at the day's budget spread
+ * over 24 hours, it holds at most releaseBurstSats, and every pour takes its
+ * own size out of it. Anything that would overflow a full bucket is lost, and
+ * that loss is the whole point: a quiet night cannot bank the night's sats for
+ * whoever arrives at dawn, and a keeper refill cannot be drained in an hour.
+ *
+ * It is computed by replaying today's paid ordinary pours rather than stored,
+ * so there is no state to migrate and no state to get out of step with the
+ * claims table. Pass the pours in the order they happened.
+ */
+export function releaseLevel(
+  dayBudget: number,
+  dayStart: number | Date,
+  now: number | Date,
+  pours: readonly PourMark[] = [],
+): number {
+  const budget = Math.max(0, dayBudget);
+  const capacity = releaseBurstSats(budget);
+  const perMs = budget / DAY_MS;
+  const start = millis(dayStart);
+  const end = millis(now);
+  // The basin starts the day full: the reset is not a race, there is simply a
+  // couple of hours' worth already standing there.
+  let level = capacity;
+  let mark = start;
+  for (const pour of pours) {
+    const at = Math.min(Math.max(millis(pour.at), mark), end);
+    level = Math.min(capacity, level + (at - mark) * perMs);
+    level = Math.max(0, level - Math.max(0, pour.amount));
+    mark = at;
+  }
+  level = Math.min(capacity, level + Math.max(0, end - mark) * perMs);
+  return Math.floor(Math.max(0, level));
+}
+
+/** Sats of the day's 30% not yet poured. Infinity while the 30% day is off. */
+export function dayBudgetLeft(
   balanceSats: number,
   paidAllToday: number,
   paidOrdinaryToday: number,
@@ -646,13 +755,95 @@ export function dayOrdinaryRoom(
 }
 
 /**
- * The day stays open only while one whole minimum pour still fits. Below that
- * the spring rests for everyone, jackpot included. If the jackpot stayed open
- * after the room ran out, every ordinary pour would be refused and the only
- * pour that could succeed would be the jackpot, so people would wait for it.
+ * Ordinary (non-jackpot) sats the spring may pour right now. Infinity while the
+ * 30% day is off. The jackpot does not count against this room.
+ *
+ * Two bounds: what is left of the day's 30%, and what is standing in the basin.
+ * The first keeps the day honest, the second keeps any one hour from taking it.
  */
-export function dayHasRoom(room: number): boolean {
-  return room >= MIN_CLAIM_SATS;
+export function dayOrdinaryRoom(
+  balanceSats: number,
+  paidAllToday: number,
+  paidOrdinaryToday: number,
+  pours: readonly PourMark[] = [],
+  dayStart: number | Date = utcDayStart(),
+  now: number | Date = new Date(),
+): number {
+  if (!dailyCapApplies(balanceSats)) return Number.POSITIVE_INFINITY;
+  const budget = dailyPourBudget(balanceSats + paidAllToday);
+  const left = Math.max(0, budget - Math.max(0, paidOrdinaryToday));
+  return Math.min(left, releaseLevel(budget, dayStart, now, pours));
+}
+
+/**
+ * True once the whole day's 30% is gone. An empty slice is not an empty day:
+ * only this one earns "come back tomorrow". Getting these two confused would
+ * tell a visitor at noon that the day was over when the next sats were minutes
+ * away, and would hold streaks that were never at risk.
+ */
+export function dayExhausted(
+  balanceSats: number,
+  paidAllToday: number,
+  paidOrdinaryToday: number,
+  floorSats = MIN_CLAIM_SATS,
+): boolean {
+  if (!dailyCapApplies(balanceSats)) return false;
+  const budget = dailyPourBudget(balanceSats + paidAllToday);
+  const need = Math.max(MIN_CLAIM_SATS, Math.floor(floorSats));
+  return budget - Math.max(0, paidOrdinaryToday) < need;
+}
+
+/**
+ * Milliseconds until one minimum pour has trickled in. Zero when the spring can
+ * pour now, and zero when the day is spent — ask dayExhausted which it is.
+ */
+export function msUntilNextPour(
+  balanceSats: number,
+  paidAllToday: number,
+  paidOrdinaryToday: number,
+  pours: readonly PourMark[] = [],
+  dayStart: number | Date = utcDayStart(),
+  now: number | Date = new Date(),
+  floorSats = MIN_CLAIM_SATS,
+): number {
+  const floor = Math.max(MIN_CLAIM_SATS, Math.floor(floorSats));
+  const room = dayOrdinaryRoom(
+    balanceSats, paidAllToday, paidOrdinaryToday, pours, dayStart, now,
+  );
+  if (dayHasRoom(room, floor)) return 0;
+  if (dayExhausted(balanceSats, paidAllToday, paidOrdinaryToday, floor)) return 0;
+  const budget = dailyPourBudget(balanceSats + paidAllToday);
+  if (budget <= 0) return 0;
+  // The basin is a level, so the wait is simply how long that level takes to
+  // reach a whole sip. No arithmetic on how far spending has run ahead: the
+  // level already accounts for every pour taken out of it.
+  const level = releaseLevel(budget, dayStart, now, pours);
+  const wait = Math.ceil((floor - level) / (budget / DAY_MS));
+  const leftToday = DAY_MS - (millis(now) - millis(dayStart));
+  return Math.max(0, Math.min(Math.max(0, leftToday), wait));
+}
+
+/** A short, honest wait: "a minute", "about 20 minutes", "about 2 hours". */
+export function formatFillWait(ms: number): string {
+  const minutes = Math.ceil(Math.max(0, ms) / 60_000);
+  if (minutes <= 1) return "a minute";
+  if (minutes < 60) return `about ${minutes} minutes`;
+  const hours = Math.round(minutes / 60);
+  return hours <= 1 ? "about an hour" : `about ${hours} hours`;
+}
+
+/**
+ * True while one whole minimum pour fits in the room available right now. False
+ * covers both a spent day and a slice that has not filled yet, so the caller
+ * must ask dayExhausted before telling anyone to come back tomorrow.
+ *
+ * Below this the spring rests for everyone, jackpot included. If the jackpot
+ * stayed open after the room ran out, every ordinary pour would be refused and
+ * the only pour that could succeed would be the jackpot, so people would wait
+ * for it.
+ */
+export function dayHasRoom(room: number, floorSats = MIN_CLAIM_SATS): boolean {
+  return room >= Math.max(MIN_CLAIM_SATS, Math.floor(floorSats));
 }
 
 /**

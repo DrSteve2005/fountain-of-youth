@@ -10,11 +10,48 @@ export const Route = createFileRoute("/changelog")({
 
 function ChangelogPage() {
   return (
-    <LegalPage kicker="the spring" title="Changelog" updated="2 December 2026">
+    <LegalPage kicker="the spring" title="Changelog" updated="4 December 2026">
       <p>
         What changed in public. No commit noise. The fountain is still a
         fountain.
       </p>
+
+      <LegalSection title="1.7.0 — 4 December 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            The day's sats no longer all arrive at once. Picture a basin under
+            the spring: it holds about two hours' worth, water runs into it at
+            a steady rate all day and all night, and each drink takes its own
+            size out of it. The same amount is poured over a day as before.
+          </li>
+          <li>
+            When the basin is full the overflow runs away and is not kept. A
+            quiet night is not saved up for whoever arrives first in the
+            morning. This is the point of the change: the day used to be
+            claimable in full at 01:00 CET and was often gone within two hours,
+            which left the spring dry for most of the hours anyone is awake.
+          </li>
+          <li>
+            You may be told the spring is filling, and how long to wait. That
+            is not the same as the day having run its course — it usually means
+            minutes. Your streak is held either way, whichever message you get.
+          </li>
+          <li>
+            A drink now waits until a whole sip fits rather than handing you
+            whatever is left in the basin. Short wait, proper drink.
+          </li>
+          <li>
+            The boards no longer write out shrimp, fish, dolphin or whale, and
+            the basin and guides boards no longer write out their levels
+            either. The mark next to the name already says it. Nothing about
+            the levels themselves changed — same thresholds, same marks.
+          </li>
+          <li>
+            Nothing changed in the pour itself. Same bands, same jackpot, same
+            odds, same badges, same streaks, same 30% of the pot in a day.
+          </li>
+        </ul>
+      </LegalSection>
 
       <LegalSection title="1.6.2 — 2 December 2026">
         <ul className="list-disc space-y-1 pl-5">
