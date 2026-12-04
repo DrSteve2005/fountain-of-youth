@@ -358,12 +358,13 @@ export function Leaderboard({
                     referrals={tab === "guides" ? 0 : row.referrals}
                   />
                 </p>
-                <p className="truncate text-xs text-subtle">
-                  {t(`animal.${row.tier}`)}
-                  {row.drinks
-                    ? ` · ${row.drinks === 1 ? t("board.pourOne") : t("board.pours", { n: row.drinks })}`
-                    : ""}
-                </p>
+                {row.drinks ? (
+                  <p className="truncate text-xs text-subtle">
+                    {row.drinks === 1
+                      ? t("board.pourOne")
+                      : t("board.pours", { n: row.drinks })}
+                  </p>
+                ) : null}
               </div>
               <div className="text-right">
                 {tab === "guides" ? (
@@ -372,9 +373,6 @@ export function Leaderboard({
                       {row.referrals === 1
                         ? t("guides.countOne")
                         : t("guides.count", { n: row.referrals })}
-                    </p>
-                    <p className="text-xs text-subtle">
-                      {t(`guide.${guideTier(row.referrals) ?? "scout"}`)}
                     </p>
                   </>
                 ) : tab === "sats" ? (

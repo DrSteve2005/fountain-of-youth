@@ -68,12 +68,13 @@ export function Donorboard({
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-mono text-sm text-fg">{row.mask}</p>
-                <p className="text-xs text-subtle">
-                  {t(`donor.${row.tier}`)}
-                  {row.fills
-                    ? ` · ${row.fills === 1 ? t("basin.fillOne") : t("basin.fills", { n: row.fills })}`
-                    : ""}
-                </p>
+                {row.fills ? (
+                  <p className="text-xs text-subtle">
+                    {row.fills === 1
+                      ? t("basin.fillOne")
+                      : t("basin.fills", { n: row.fills })}
+                  </p>
+                ) : null}
               </div>
               <p className="font-mono text-sm font-medium tabular-nums text-gold">
                 {formatSats(row.totalSats, locale)}

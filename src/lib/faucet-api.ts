@@ -58,9 +58,14 @@ import {
   parseUsername,
   REF_CODE_LENGTH,
   rollPour,
+  dayExhausted,
   dayHasRoom,
   dayOrdinaryRoom,
   fitOrdinaryPour,
+  formatFillWait,
+  dayPourFloor,
+  msUntilNextPour,
+  type PourMark,
   tierForAmount,
   utcDateString,
   utcDayStart,
@@ -1253,12 +1258,14 @@ async function reservePour(
     const balance = Number(pool?.balance_sats ?? 0);
     if (balance < pour.amount) return { ok: false, reason: "dry" };
     const paid = await todayPaidSats(tx, pour.dayStart);
-    const cap = dailyPourBudget(balance + paid.all);
-    if (
-      pour.tier !== "jackpot" &&
-      dailyCapApplies(balance) &&
-      paid.ordinary + pour.amount > cap
-    ) {
+    // Re-checked under the pool row lock against the basin as it stands now,
+    // replaying today's pours. Two claims racing cannot both take the same
+    // sats: whichever commits first is in the replay the other one reads.
+    const pours = await todayOrdinaryPours(tx, pour.dayStart);
+    const room = dayOrdinaryRoom(
+      balance, paid.all, paid.ordinary, pours, pour.dayStart, new Date(),
+    );
+    if (pour.tier !== "jackpot" && pour.amount > room) {
       return { ok: false, reason: "cap" };
     }
     const updated = (
@@ -1901,6 +1908,7 @@ type RefusalReason =
   | "token_cooldown"
   | "pow_failed"
   | "day_closed"
+  | "day_filling"
   | "spring_dry";
 
 /** Count one refusal. Never throws: a counter must not cost anyone a pour. */
@@ -2249,15 +2257,36 @@ export const claimSats = createServerFn({ method: "POST" })
       `
       )[0]?.balance_sats ?? wallet.budgetSats,
     );
-    // Ordinary room left today. The day closes for everyone, jackpot included,
-    // once less than one minimum pour is left (see dayHasRoom).
-    const dayRoom = dayOrdinaryRoom(budget, daily.all, daily.ordinary);
-    if (!dayHasRoom(dayRoom)) {
-      await noteRefusal(sql, "day_closed");
+    // Ordinary room the spring may pour right now. The day's 30% trickles in
+    // across the UTC day, so an empty slice is not an empty day: only
+    // dayExhausted earns "come back tomorrow". The streak is held either way —
+    // being turned away by our own schedule must not cost anyone their run.
+    // A whole common sip, not one minimum pour: the release schedule must not
+    // shrink the pour schedule. See dayPourFloor.
+    const dayFloor = dayPourFloor(budget);
+    const dayPours = await todayOrdinaryPours(sql, dayStart);
+    const dayRoom = dayOrdinaryRoom(
+      budget, daily.all, daily.ordinary, dayPours, dayStart, new Date(),
+    );
+    if (!dayHasRoom(dayRoom, dayFloor)) {
+      if (dayExhausted(budget, daily.all, daily.ordinary, dayFloor)) {
+        await noteRefusal(sql, "day_closed");
+        return holdStreakForCap(
+          sql,
+          destHash,
+          "Today's spring has run its course. Come back tomorrow.",
+          freeze,
+        );
+      }
+      await noteRefusal(sql, "day_filling");
       return holdStreakForCap(
         sql,
         destHash,
-        "Today's spring has run its course. Come back tomorrow.",
+        `The spring is filling. Come back in ${formatFillWait(
+          msUntilNextPour(
+            budget, daily.all, daily.ordinary, dayPours, dayStart, new Date(), dayFloor,
+          ),
+        )}.`,
         freeze,
       );
     }
@@ -2392,10 +2421,24 @@ export const claimSats = createServerFn({ method: "POST" })
       await releaseDayLock(sql, "ip", ipHash, drinkUtc);
       if (holdsJackpot) await releaseDayLock(sql, "jackpot", "day", drinkUtc);
       if (reserved.reason === "cap") {
+        if (dayExhausted(budget, daily.all, daily.ordinary, dayFloor)) {
+          await noteRefusal(sql, "day_closed");
+          return holdStreakForCap(
+            sql,
+            destHash,
+            "Today's spring has run its course. Come back tomorrow.",
+            freeze,
+          );
+        }
+        await noteRefusal(sql, "day_filling");
         return holdStreakForCap(
           sql,
           destHash,
-          "Today's spring has run its course. Come back tomorrow.",
+          `The spring is filling. Come back in ${formatFillWait(
+            msUntilNextPour(
+              budget, daily.all, daily.ordinary, dayPours, dayStart, new Date(), dayFloor,
+            ),
+          )}.`,
           freeze,
         );
       }
@@ -3140,6 +3183,29 @@ async function todayPaidSats(
     jackpots: Number(row?.jackpots ?? 0),
     jackpotSats: Number(row?.jackpot ?? 0),
   };
+}
+
+/**
+ * Today's paid ordinary pours, oldest first. The release basin is replayed from
+ * these rather than stored, so it can never drift from the claims table.
+ * Bounded by MAX_CLAIMS_PER_DAY, so at most a few hundred small rows.
+ */
+async function todayOrdinaryPours(
+  sql: Sql,
+  dayStart = utcDayStart(),
+): Promise<PourMark[]> {
+  const rows = await sql<{ at: Date | string; amount_sats: number }>`
+    select created_at as at, amount_sats
+    from faucet_claims
+    where paid = true
+      and created_at >= ${dayStart}
+      and pour_tier is distinct from 'jackpot'
+    order by created_at asc
+  `;
+  return rows.map((r) => ({
+    at: r.at instanceof Date ? r.at.getTime() : new Date(r.at).getTime(),
+    amount: Number(r.amount_sats ?? 0),
+  }));
 }
 
 async function todayPourProgress(

@@ -20,6 +20,126 @@ backfill: an empty `faucet_farm_forgiven` means nothing is forgiven, and
 refusal counts start from the deploy, so the first fortnight of the
 `Turned away` table is partial by construction.
 
+## Upgrading to 1.7.0
+
+No migration. The release basin is replayed from `faucet_claims` on each claim
+rather than stored, so there is no new column and no backfill. Deploying is
+enough; the first UTC day after deploy starts with a full basin.
+
+## [1.7.0] - 2026-12-04
+
+The day's 30% is no longer available all at once. It now sits in a basin that
+fills at a steady rate across the UTC day and holds at most two hours' worth,
+so the day cannot be taken by whoever is awake at the reset. No change to the
+pour bands, the jackpot, the odds, the streaks or any badge.
+
+The problem: `DAILY_POT_SLICE` was a day-long envelope with nothing governing
+the rate, so the entire 30% was claimable at 00:00 UTC — 01:00 CET — and was
+being spent inside one or two hours. Every visitor after that met
+`day_closed` for the rest of the UTC day. Traffic is split between Nigeria
+(UTC+1) and the United States (UTC-5..-8), so that window is the middle of the
+night for one and late evening for the other, and the hours when either
+audience is actually awake were reliably dry.
+
+### Added
+- `DAY_MS`, `RELEASE_BURST_MS` (2 h) and `RELEASE_FLOOR_POURS` (5), with
+  `releaseBurstSats(dayBudget)` giving the basin's capacity: two hours of the
+  day's budget, floored at five minimum pours so a small pot still holds a
+  puddle worth arriving for. The floor raises what may stand at once, never
+  the day's total.
+- `releaseLevel(dayBudget, dayStart, now, pours)` — the basin. Fills at
+  `dayBudget / DAY_MS`, caps at `releaseBurstSats`, and every pour in `pours`
+  takes its own size out of it. Anything that would overflow is discarded, and
+  that discard is the mechanism: an idle night cannot bank the night's sats
+  for the first arrival at dawn. It takes `PourMark[]` (today's paid ordinary
+  pours, oldest first) and is a pure function, so it is tested exactly without
+  a database.
+- `todayOrdinaryPours(sql, dayStart)` (`faucet-api.ts`) supplies those marks:
+  `created_at` and `amount_sats` for today's paid non-jackpot claims. Bounded
+  by `MAX_CLAIMS_PER_DAY`, so at most a few hundred rows. This is one extra
+  query per claim and per reservation.
+- `dayBudgetLeft(...)` — the 30% bound on its own, which `dayOrdinaryRoom`
+  previously computed inline.
+- `dayExhausted(...)` — true only once the whole day's 30% is gone. An empty
+  basin is not a spent day, and conflating the two would tell a visitor at
+  noon to come back tomorrow when the next sats were minutes away.
+- `msUntilNextPour(...)` and `formatFillWait(ms)` — how long until a whole sip
+  has collected, and that figure in words. Derived from the basin level, so it
+  cannot under-quote.
+- `minOrdinaryPour(potSats)` (the common band's floor) and `dayPourFloor`,
+  which clamps it to the basin's capacity. Without the clamp a pot whose
+  smallest sip exceeded its basin would refuse every drink forever.
+- `day_filling` joins `RefusalReason`, so `faucet_refusals` separates "wait a
+  few minutes" from "the day is over". The split is the measurement that says
+  whether `RELEASE_BURST_MS` wants widening.
+
+### Changed
+- `dayOrdinaryRoom` is now `min(dayBudgetLeft, releaseLevel)` and takes the
+  day's pours, `dayStart` and `now`. Unchanged while the pot is under
+  `SMALL_POT_FREE`: the 30% day is still off and the room is still infinite.
+- `dayHasRoom(room, floorSats)` takes a floor, and the claim gate passes
+  `dayPourFloor` rather than `MIN_CLAIM_SATS`. `fitOrdinaryPour` shrinks a
+  pour to the room left, so a 24-sat basin would have paid a minimum sip,
+  relabelled it common via `tierForAmount`, and flattened every band the pour
+  schedule draws. Waiting the few minutes for a whole sip keeps the two
+  schedules from fighting. Pours above that floor are still shrunk to fit;
+  that is deliberate, and at a small pot with real traffic it is why the
+  average sip sits below the band average. The alternative — refusing instead
+  of shrinking — serves fewer people at full size, and reach matters more here
+  than sip size.
+- `reservePour` re-checks against the basin under the `faucet_pool` row lock
+  instead of against the whole day's budget. Whichever claim commits first is
+  in the replay the next one reads, so two pours racing inside one slice
+  cannot both take it.
+- The claim gate and the reservation's `cap` path both branch on
+  `dayExhausted`: a spent day keeps "Today's spring has run its course", an
+  empty basin says "The spring is filling. Come back in ...". Both hold the
+  streak. Being turned away by our own release schedule must not cost anyone a
+  run they would otherwise have kept.
+
+- The boards no longer spell their tier out in words. `leaderboard.tsx` drops
+  `t("animal.*")` from the row subline, which served the sats, streak and
+  guides tabs alike; the guides column drops `t("guide.*")`; `donorboard.tsx`
+  drops `t("donor.*")`. Every row already carries the matching mark in the
+  circle beside the name, so the word was saying a second time what the icon
+  says. Where the subline is now empty — no pours, no fills — the element is
+  not rendered at all rather than left as a blank line. `GuideMark` keeps the
+  word in its `aria-label` and `title`: that one is not on screen, and without
+  it the icon is unlabelled for a screen reader. `AnimalBadge` keeps its label
+  too, since the claim card is not a board. `animalLabel` in `faucet.ts` has
+  no callers and did not before this change.
+
+### Fixed
+- `getKeeperWatch` (`faucet-api.ts`) aliased the refusals query's bucket as
+  `window`, a reserved word, so Postgres rejected the whole handler and the
+  watch panel came up empty and never refreshed. Both occurrences are now
+  quoted as `"window"`, which leaves the JSON key and the `WatchRefusal` type
+  unchanged. The other four watch queries were checked and are clean. No data
+  was lost; the panel simply could not read it. Fixed on 2 December, before
+  1.6.2 reached `main`, so it ships here.
+- `dailyPourBudget`'s doc comment said "Fifteen percent of the pot" while
+  `DAILY_POT_SLICE` has been 0.3 since 1.4.6.
+
+### Rejected
+- A daytime-weighted release curve, giving the hours 06:00–22:00 UTC four
+  times the weight of the rest. It suits a Europe-and-Nigeria audience and
+  actively harms a Nigeria-and-United-States one: the throttled window would
+  have been 22:00–05:00 UTC, which is 17:00–midnight Eastern, prime US
+  evening. With those two regions there is no hour when nobody is awake, so
+  flat is the only weighting that does not pick a favourite.
+- Two fixed fills a day at 10:00 and 23:00 UTC, one aimed at each region. It
+  keeps the fills-and-rests character of the site, but it leaves two moments
+  worth camping instead of none.
+- A first implementation that measured everything released since midnight
+  minus everything spent, capping the result at the basin size. It reads like
+  a basin and is not one: with no brim, an idle stretch accumulates silently
+  and the cap only limits a single pour, not the rate. Under test, 200
+  claimants in one instant took 3,160 sats against a 500 sat allowance, and a
+  70,000 sat refill at 20:00 was 79% drained within two hours — the original
+  bug, moved from 01:00 CET to "whenever the spring has been quiet", and worst
+  of all on a refill day. Replaced by the replayed level, under which the same
+  two tests give 500 sats and 16%.
+
 ## [1.6.2] - 2026-12-02
 
 The gate now counts what it turns away, the keeper can clear one connection's
