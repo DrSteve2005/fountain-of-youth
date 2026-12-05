@@ -10,11 +10,43 @@ export const Route = createFileRoute("/changelog")({
 
 function ChangelogPage() {
   return (
-    <LegalPage kicker="the spring" title="Changelog" updated="4 December 2026">
+    <LegalPage kicker="the spring" title="Changelog" updated="5 December 2026">
       <p>
         What changed in public. No commit noise. The fountain is still a
         fountain.
       </p>
+
+      <LegalSection title="1.7.1 — 5 December 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            The card you see after a drink says less. How many sats are left in
+            the spring is gone from it — that number is on the front page
+            already, and it was crowding the one thing the card is for.
+          </li>
+          <li>
+            Your lifetime total now appears from your second drink onwards. On
+            a first drink it was repeating the figure printed in large type
+            just above it.
+          </li>
+          <li>
+            The jackpot bonus line only shows once a streak has actually earned
+            you one, instead of telling every new drinker their bonus is zero.
+          </li>
+          <li>
+            If your streak had lapsed, typing your address used to say your
+            streak was waiting and to drink today to continue it. That was
+            wrong — a lapsed streak is gone, and today's drink starts a new one
+            at day 1. It now says so.
+          </li>
+          <li>
+            New picture when someone pastes a link to the fountain.
+          </li>
+          <li>
+            Nothing changed in the pour. Same bands, same jackpot, same odds,
+            same badges, same streaks, same basin.
+          </li>
+        </ul>
+      </LegalSection>
 
       <LegalSection title="1.7.0 — 4 December 2026">
         <ul className="list-disc space-y-1 pl-5">

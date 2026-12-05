@@ -573,16 +573,19 @@ export function PourSuccess({
               {t("pour.sipBoost", { sip: pour.payoutBoostPct.toFixed(0) })}
             </span>
           ) : null}
-          <span className="text-xs text-subtle">
-            {t("pour.boost", { boost: pour.jackpotBoostPct.toFixed(1) })}
-          </span>
+          {pour.jackpotBoostPct > 0 ? (
+            <span className="text-xs text-subtle">
+              {t("pour.boost", { boost: pour.jackpotBoostPct.toFixed(1) })}
+            </span>
+          ) : null}
         </div>
-        <p className="mt-3 text-sm text-subtle">
-          {t("pour.remain", {
-            claimed: formatSats(pour.totalSats, locale),
-            remain: formatSats(pour.balance, locale),
-          })}
-        </p>
+        {pour.drinks > 1 ? (
+          <p className="mt-3 text-sm text-subtle">
+            {t("pour.remain", {
+              claimed: formatSats(pour.totalSats, locale),
+            })}
+          </p>
+        ) : null}
         {pour.usedGrace ? (
           <p className="mt-2 flex items-center gap-1.5 text-sm text-gold">
             <Shield className="size-3.5" aria-hidden />

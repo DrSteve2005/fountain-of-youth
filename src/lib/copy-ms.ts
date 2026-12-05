@@ -42,7 +42,7 @@ export const ms: Dict = {
   "claim.optional": "pilihan",
   "claim.boardPlaceholder": "dipaparkan di papan",
   "claim.streak": "Rentetan hari {n} · teguk +{sip}% · jackpot +{boost}%",
-  "claim.streakWaiting": "Rentetan menunggu · minum hari ini untuk sambung",
+  "claim.streakWaiting": "Tiada rentetan · minum hari ini untuk memulakannya",
   "claim.first": "Minuman pertama memulakan rentetan.",
   "claim.hint": "Kembali setiap hari UTC. Tujuh hari mendapat satu hari tangguh.",
   "claim.graceReady": "Hari tangguh sedia — satu kali tertinggal tidak akan menghapuskan anda.",
@@ -75,7 +75,7 @@ export const ms: Dict = {
   "pour.hallow":
     "Lencana Hantu diperoleh. Tiga minuman, bukan pengisian. Ia kekal di sebelah nama anda.",
   "pour.close": "Tutup",
-  "pour.remain": "{claimed} dituntut · {remain} berbaki dalam mata air.",
+  "pour.remain": "{claimed} dituntut.",
   "pour.legacyLine": "Antara yang terawal minum. Anda mendapat lencana Legacy.",
   "pour.foundIt": "Anda menjumpainya. Lencana itu kekal di papan.",
   "pour.thousand": "Anda minum tuangan ke-1,000. Ia kekal di papan.",

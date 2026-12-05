@@ -26,6 +26,44 @@ No migration. The release basin is replayed from `faucet_claims` on each claim
 rather than stored, so there is no new column and no backfill. Deploying is
 enough; the first UTC day after deploy starts with a full basin.
 
+## [1.7.1] - 2026-12-05
+
+Presentation only. The share image, and four lines of copy on the claim card
+that were saying too much or saying it wrongly. No change to pours, limits,
+odds, badges, streaks, the basin or the wallet. No migration.
+
+### Changed
+- Share image is now `public/og-3.jpg`, pointed at by `SHARE_IMAGE` in
+  `routes/__root.tsx`, which feeds both `og:image` and `twitter:image`. 1200x630,
+  so the existing `og:image:width` / `og:image:height` are unchanged. The new
+  filename is deliberate: every platform caches a scraped preview against its
+  URL, and X has no manual flush since the card validator was retired, so
+  overwriting `og.jpg` would have left the old banner in feeds for days.
+  `og.jpg` stays in `public/` so previews already cached against it keep
+  resolving.
+- `pour.remain` no longer names the pot balance: `{claimed} claimed · {remain}
+  remain in the spring.` becomes `{claimed} claimed.` (EN, ES, MS), and
+  `claim-card.tsx` drops the `remain` argument. The pot is on the page already,
+  in `StatsRow`, the pot badge, the embed and `/api/pot`; the success card was
+  the fourth place it appeared. The key keeps its name.
+- The lifetime total is gated behind `pour.drinks > 1`. On a first drink it
+  restated the figure already set in 60px directly above it. `drinks` is
+  `priorRow.drink_count + 1`, so 1 means no drinker row existed before this
+  pour — a true first drink, not the first today.
+- The jackpot-odds chip is gated behind `pour.jackpotBoostPct > 0`, matching
+  the gate `payoutBoostPct` already had beside it. It rendered
+  unconditionally, so every drinker without a streak was told `Jackpot +0.0%`.
+
+### Fixed
+- `claim.streakWaiting` claimed a streak was being held when none was. It shows
+  when `lookupDrinker` returns `found` with `streak === 0`, which means
+  `liveStreak` has already applied the freeze log and any grace token and let
+  the run lapse — so `Streak waiting · drink today to continue` promised a
+  resume that cannot happen; today's drink starts again at day 1. Now `No
+  streak · drink today to start one`, and the ES and MS strings to match. This
+  puts it in the same voice as `claim.first`, which the no-history branch
+  already showed.
+
 ## [1.7.0] - 2026-12-04
 
 The day's 30% is no longer available all at once. It now sits in a basin that
