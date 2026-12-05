@@ -14,7 +14,7 @@ import appCss from "../styles.css?url";
 
 const APP_NAME = "Fountain of Youth";
 const SHARE_DESC = "One Lightning drink a day.";
-const SHARE_IMAGE = "https://getfountainofyouth.net/og.jpg";
+const SHARE_IMAGE = "https://getfountainofyouth.net/og-3.jpg";
 const SHARE_URL = "https://getfountainofyouth.net/";
 
 function makeQueryClient() {
