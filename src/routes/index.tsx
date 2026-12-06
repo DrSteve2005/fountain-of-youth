@@ -889,7 +889,7 @@ function Home() {
             to="/changelog"
             className="text-gold underline-offset-2 hover:underline"
           >
-            v1.7.1
+            v1.7.2
           </Link>
           . {t("footer.blurb")}{" "}
           <button

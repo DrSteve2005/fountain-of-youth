@@ -10,11 +10,31 @@ export const Route = createFileRoute("/changelog")({
 
 function ChangelogPage() {
   return (
-    <LegalPage kicker="the spring" title="Changelog" updated="5 December 2026">
+    <LegalPage kicker="the spring" title="Changelog" updated="6 December 2026">
       <p>
         What changed in public. No commit noise. The fountain is still a
         fountain.
       </p>
+
+      <LegalSection title="1.7.2 — 6 December 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            The spring keeps a bigger puddle standing — about three hours'
+            worth of the day instead of two. The same amount still pours out
+            over a day; you are just less likely to arrive and be told it is
+            still filling.
+          </li>
+          <li>
+            Yesterday the fountain turned people away to wait far more often
+            than it needed to, while sats it was holding back went unpoured by
+            midnight. This hands those out instead of letting them go.
+          </li>
+          <li>
+            Nothing else changed. Same pours, same odds, same jackpot, same
+            limits, same streaks.
+          </li>
+        </ul>
+      </LegalSection>
 
       <LegalSection title="1.7.1 — 5 December 2026">
         <ul className="list-disc space-y-1 pl-5">

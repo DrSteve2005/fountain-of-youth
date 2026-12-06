@@ -26,6 +26,36 @@ No migration. The release basin is replayed from `faucet_claims` on each claim
 rather than stored, so there is no new column and no backfill. Deploying is
 enough; the first UTC day after deploy starts with a full basin.
 
+## [1.7.2] - 2026-12-06
+
+One constant. The release basin was throttling harder than the budget
+required. No change to pours, limits, odds, badges, streaks or the wallet,
+and the day still pays the same 30%. No migration.
+
+### Changed
+- `RELEASE_BURST_MS` 2 h -> 3 h (`lib/faucet.ts`). The basin holds 3/24 of the
+  day's budget rather than 2/24 — 375 sats instead of 250 at a 10,000 pot —
+  and refills at the same rate, so the day's total is untouched.
+
+  The first day of refusal counters said the 2 h basin was too tight for
+  current traffic: 321 `day_filling` against 114 paid pours, and `day_closed`
+  at zero. A zero there means the day's 30% was never exhausted, so everyone
+  turned away was waiting on the basin alone while budget that nobody was
+  allowed to drink expired at midnight — `releaseLevel` discards the overflow
+  by design, so an unspent slice is not banked, it is gone.
+
+  3 h rather than 4 h because the guards in `faucet-day.test.ts` draw the line
+  there. At 4 h the hour after a keeper refill takes 21% of the day, over the
+  20% that `does not let a keeper refill be drained in an hour` allows — which
+  is the Winter Lights refill scenario exactly, and that one is announced in
+  advance. At 5 h the two-hour ceiling in `cannot take more than the basin plus
+  two hours of refill` goes too. At 3 h both hold.
+- `lib/faucet-day.test.ts`: fixtures that carried the old brim. The constant
+  assertion (now `holds three hours of the day's budget`, basin 375), the
+  refill test (`at(2)` is 250 with a new `at(3)` at the brim), the replay
+  arithmetic (245 -> 370) and the jackpot room case, which now derives from
+  `BASIN` instead of hardcoding it.
+
 ## [1.7.1] - 2026-12-05
 
 Presentation only. The share image, and four lines of copy on the claim card
