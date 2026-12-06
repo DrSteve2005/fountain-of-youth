@@ -674,7 +674,7 @@ export const DAY_MS = 86_400_000;
  * This much of the budget may stand unclaimed at any moment, so someone
  * arriving at a random minute finds a drink waiting rather than an empty slice.
  */
-export const RELEASE_BURST_MS = 2 * 3_600_000;
+export const RELEASE_BURST_MS = 3 * 3_600_000;
 
 /** A puddle smaller than this is not worth the trip, so the burst never falls under it. */
 export const RELEASE_FLOOR_POURS = 5;

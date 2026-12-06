@@ -41,11 +41,11 @@ describe("msIntoUtcDay", () => {
 });
 
 describe("the basin", () => {
-  it("holds two hours of the day's budget", () => {
-    assert.equal(RELEASE_BURST_MS, 2 * 3_600_000);
+  it("holds three hours of the day's budget", () => {
+    assert.equal(RELEASE_BURST_MS, 3 * 3_600_000);
     assert.equal(BUDGET, 3_000);
     assert.equal(BASIN, Math.floor(3_000 * (RELEASE_BURST_MS / DAY_MS)));
-    assert.equal(BASIN, 250);
+    assert.equal(BASIN, 375);
   });
 
   it("never holds less than five minimum pours on a small pot", () => {
@@ -72,7 +72,9 @@ describe("the basin", () => {
     // Drained at midnight, then one hour of refill: 3,000 / 24 = 125 sats.
     const pours: PourMark[] = [{ at: DAY_START, amount: BASIN }];
     assert.equal(releaseLevel(BUDGET, DAY_START, at(1), pours), 125);
-    assert.equal(releaseLevel(BUDGET, DAY_START, at(2), pours), BASIN);
+    assert.equal(releaseLevel(BUDGET, DAY_START, at(2), pours), 250);
+    // Three hours to refill the whole basin from empty.
+    assert.equal(releaseLevel(BUDGET, DAY_START, at(3), pours), BASIN);
     // And it stops at the brim.
     assert.equal(releaseLevel(BUDGET, DAY_START, at(9), pours), BASIN);
   });
@@ -88,9 +90,9 @@ describe("the basin", () => {
       { at: at(1, 0), amount: 90 },
       { at: at(1, 30), amount: 40 },
     ];
-    // 250 (brim) - 60 = 190; +50min (104.2) = 294 -> brim 250; -90 = 160;
-    // +30min (62.5) = 222.5; -40 = 182.5; +30min to 02:00 = 245.
-    assert.equal(releaseLevel(BUDGET, DAY_START, at(2), pours), 245);
+    // 375 (brim) - 60 = 315; +50min (104.2) = 419 -> brim 375; -90 = 285;
+    // +30min (62.5) = 347.5; -40 = 307.5; +30min to 02:00 = 370.
+    assert.equal(releaseLevel(BUDGET, DAY_START, at(2), pours), 370);
   });
 });
 
@@ -111,7 +113,7 @@ describe("daily ordinary room", () => {
 
   it("counts jackpots in the pot but not against the ordinary room", () => {
     // 7,000 left, 3,000 paid today, all of it jackpot: the basin is untouched.
-    assert.equal(dayOrdinaryRoom(7_000, 3_000, 0, [], DAY_START, LATE), 250);
+    assert.equal(dayOrdinaryRoom(7_000, 3_000, 0, [], DAY_START, LATE), BASIN);
   });
 
   it("is bounded by what is left of the day when that is the smaller", () => {
