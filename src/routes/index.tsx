@@ -33,12 +33,15 @@ import {
   listFillBlocks,
   blockFillAddress,
   unblockFillAddress,
+  closeKeeperDoor,
   rotateKeeper,
   setMaintenance,
   verifyKeeper,
 } from "@/lib/faucet-api";
 import {
   COOLDOWN_MS,
+  APP_VERSION,
+  KEEPER_LEGACY_SESSION_KEY,
   KEEPER_SESSION_KEY,
   clearRefCode,
   formatSats,
@@ -70,6 +73,9 @@ export const Route = createFileRoute("/")({
 
 function readKeeperSession(): string {
   try {
+    // Older builds kept the keeper phrase here. Drop it rather than leave a
+    // standing credential in session storage.
+    sessionStorage.removeItem(KEEPER_LEGACY_SESSION_KEY);
     return sessionStorage.getItem(KEEPER_SESSION_KEY) ?? "";
   } catch {
     return "";
@@ -112,7 +118,7 @@ function Home() {
   const [claimError, setClaimError] = useState<string | null>(null);
   const [fundError, setFundError] = useState<string | null>(null);
   const [cooldownMs, setCooldownMs] = useState(0);
-  const [keeperPhrase, setKeeperPhrase] = useState("");
+  const [keeperToken, setKeeperToken] = useState("");
   const [gateOpen, setGateOpen] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
   const [keeperLockMs, setKeeperLockMs] = useState(0);
@@ -138,24 +144,24 @@ function Home() {
     refetchInterval: 12_000,
   });
 
-  const isKeeper = keeperPhrase.length > 0;
+  const isKeeper = keeperToken.length > 0;
 
   const walletQuery = useQuery({
-    queryKey: ["wallet-status", keeperPhrase],
-    queryFn: () => getWalletStatus({ data: { keeperPhrase } }),
+    queryKey: ["wallet-status", "keeper"],
+    queryFn: () => getWalletStatus({ data: { keeperToken } }),
     enabled: isKeeper,
     refetchInterval: 12_000,
   });
 
   const watchQuery = useQuery({
-    queryKey: ["keeper-watch", keeperPhrase],
-    queryFn: () => getKeeperWatch({ data: { keeperPhrase } }),
+    queryKey: ["keeper-watch", "keeper"],
+    queryFn: () => getKeeperWatch({ data: { keeperToken } }),
     enabled: isKeeper,
     refetchInterval: 60_000,
   });
 
   useEffect(() => {
-    setKeeperPhrase(readKeeperSession());
+    setKeeperToken(readKeeperSession());
   }, []);
 
   useEffect(() => {
@@ -187,7 +193,7 @@ function Home() {
     let cancelled = false;
     const tick = async () => {
       const result = await checkDeposit({
-        data: { keeperPhrase, checkingId: deposit.checkingId },
+        data: { keeperToken, checkingId: deposit.checkingId },
       });
       if (cancelled || !result.ok) return;
       if (result.paid) {
@@ -203,7 +209,7 @@ function Home() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [deposit, isKeeper, keeperPhrase, queryClient]);
+  }, [deposit, isKeeper, keeperToken, queryClient]);
 
   useEffect(() => {
     if (!tipDeposit || tipDeposit.paid) return;
@@ -336,19 +342,21 @@ function Home() {
   const keeperMutation = useMutation({
     mutationFn: (phrase: string) => verifyKeeper({ data: { phrase } }),
     onMutate: () => setGateError(null),
-    onSuccess: (result, phrase) => {
+    onSuccess: (result) => {
       if (!result.ok) {
         setGateError(result.error);
         setKeeperLockMs(result.retryAfterMs ?? 0);
         return;
       }
       setKeeperLockMs(0);
+      // The phrase stops here. What gets kept and sent from now on is the
+      // session token the spring just minted, which expires on its own.
       try {
-        sessionStorage.setItem(KEEPER_SESSION_KEY, phrase);
+        sessionStorage.setItem(KEEPER_SESSION_KEY, result.token);
       } catch {
         /* ignore */
       }
-      setKeeperPhrase(phrase);
+      setKeeperToken(result.token);
       setGateOpen(false);
       toast.success("Spring unlocked");
     },
@@ -357,7 +365,7 @@ function Home() {
 
   const maintenanceMutation = useMutation({
     mutationFn: (on: boolean) =>
-      setMaintenance({ data: { keeperPhrase, on } }),
+      setMaintenance({ data: { keeperToken, on } }),
     onSuccess: (result) => {
       if (!result.ok) {
         setFundError(result.error);
@@ -374,7 +382,7 @@ function Home() {
   });
 
   const hideDonorMutation = useMutation({
-    mutationFn: (mask: string) => hideBasinDonor({ data: { keeperPhrase, mask } }),
+    mutationFn: (mask: string) => hideBasinDonor({ data: { keeperToken, mask } }),
     onSuccess: (result) => {
       if (!result.ok) {
         setFundError(result.error);
@@ -386,41 +394,41 @@ function Home() {
   });
 
   const fillBlocksQuery = useQuery({
-    queryKey: ["fill-blocks", keeperPhrase],
-    queryFn: () => listFillBlocks({ data: { keeperPhrase } }),
+    queryKey: ["fill-blocks", "keeper"],
+    queryFn: () => listFillBlocks({ data: { keeperToken } }),
     enabled: isKeeper,
   });
 
   const blockFillMutation = useMutation({
     mutationFn: (address: string) =>
-      blockFillAddress({ data: { keeperPhrase, address } }),
+      blockFillAddress({ data: { keeperToken, address } }),
     onSuccess: (result) => {
       if (!result.ok) {
         setFundError(result.error);
         return;
       }
       setFundError(null);
-      void queryClient.invalidateQueries({ queryKey: ["fill-blocks", keeperPhrase] });
+      void queryClient.invalidateQueries({ queryKey: ["fill-blocks", "keeper"] });
     },
     onError: () => setFundError("Could not update the fill list."),
   });
 
   const unblockFillMutation = useMutation({
     mutationFn: (address: string) =>
-      unblockFillAddress({ data: { keeperPhrase, address } }),
+      unblockFillAddress({ data: { keeperToken, address } }),
     onSuccess: (result) => {
       if (!result.ok) {
         setFundError(result.error);
         return;
       }
-      void queryClient.invalidateQueries({ queryKey: ["fill-blocks", keeperPhrase] });
+      void queryClient.invalidateQueries({ queryKey: ["fill-blocks", "keeper"] });
     },
   });
 
   const forgiveLineMutation = useMutation({
     mutationFn: (tag: string) => {
       setForgivingTag(tag);
-      return forgiveFarmLine({ data: { keeperPhrase, tag } });
+      return forgiveFarmLine({ data: { keeperToken, tag } });
     },
     onSuccess: (result) => {
       setForgivingTag(null);
@@ -429,7 +437,7 @@ function Home() {
         return;
       }
       toast.success("Line forgiven. Its old addresses no longer count.");
-      void queryClient.invalidateQueries({ queryKey: ["keeper-watch", keeperPhrase] });
+      void queryClient.invalidateQueries({ queryKey: ["keeper-watch", "keeper"] });
     },
     onError: () => {
       setForgivingTag(null);
@@ -437,20 +445,28 @@ function Home() {
     },
   });
 
+  // Rotation takes the current phrase, not the session token: a token lifted
+  // off an unlocked machine must not be enough to change the phrase and lock
+  // the real keeper out.
   const rotateKeeperMutation = useMutation({
-    mutationFn: (nextPhrase: string) =>
-      rotateKeeper({ data: { keeperPhrase, nextPhrase } }),
-    onSuccess: (result, nextPhrase) => {
+    mutationFn: ({
+      currentPhrase,
+      nextPhrase,
+    }: {
+      currentPhrase: string;
+      nextPhrase: string;
+    }) => rotateKeeper({ data: { keeperPhrase: currentPhrase, nextPhrase } }),
+    onSuccess: (result) => {
       if (!result.ok) {
         setFundError(result.error);
         return;
       }
-      setKeeperPhrase(nextPhrase);
       try {
-        sessionStorage.setItem(KEEPER_SESSION_KEY, nextPhrase);
+        sessionStorage.setItem(KEEPER_SESSION_KEY, result.token);
       } catch {
         /* ignore */
       }
+      setKeeperToken(result.token);
       toast.success("Keeper phrase replaced. Write the new one down.");
     },
     onError: () => setFundError("Could not replace the phrase."),
@@ -464,7 +480,7 @@ function Home() {
       lnbitsKey?: string;
     }) =>
       connectWallet({
-        data: { keeperPhrase, ...input },
+        data: { keeperToken, ...input },
       }),
     onMutate: () => setFundError(null),
     onSuccess: (result) => {
@@ -480,7 +496,7 @@ function Home() {
   });
 
   const disconnectMutation = useMutation({
-    mutationFn: () => disconnectWallet({ data: { keeperPhrase } }),
+    mutationFn: () => disconnectWallet({ data: { keeperToken } }),
     onSuccess: (result) => {
       if (!result.ok) {
         setFundError(result.error);
@@ -495,7 +511,7 @@ function Home() {
 
   const invoiceMutation = useMutation({
     mutationFn: (amountSats: number) =>
-      createDeposit({ data: { keeperPhrase, amountSats } }),
+      createDeposit({ data: { keeperToken, amountSats } }),
     onMutate: () => setFundError(null),
     onSuccess: (result) => {
       if (!result.ok) {
@@ -509,7 +525,7 @@ function Home() {
 
   const commitMutation = useMutation({
     mutationFn: (amountSats: number) =>
-      commitFromWallet({ data: { keeperPhrase, amountSats } }),
+      commitFromWallet({ data: { keeperToken, amountSats } }),
     onMutate: () => setFundError(null),
     onSuccess: (result) => {
       if (!result.ok) {
@@ -525,7 +541,7 @@ function Home() {
 
   const refreshMutation = useMutation({
     mutationFn: () =>
-      getWalletStatus({ data: { keeperPhrase, refresh: true } }),
+      getWalletStatus({ data: { keeperToken, refresh: true } }),
     onSuccess: (result) => {
       if (!result.ok) {
         setFundError(result.error);
@@ -556,14 +572,23 @@ function Home() {
   });
 
   function lockSpring() {
+    const token = keeperToken;
     try {
       sessionStorage.removeItem(KEEPER_SESSION_KEY);
     } catch {
       /* ignore */
     }
-    setKeeperPhrase("");
+    setKeeperToken("");
     setFundError(null);
     setDeposit(null);
+    // Drop what the dashboard had already fetched, then retire the token at
+    // the spring so closing the door actually closes it.
+    queryClient.removeQueries({ queryKey: ["wallet-status"] });
+    queryClient.removeQueries({ queryKey: ["keeper-watch"] });
+    queryClient.removeQueries({ queryKey: ["fill-blocks"] });
+    if (token) {
+      void closeKeeperDoor({ data: { keeperToken: token } }).catch(() => {});
+    }
   }
 
   function openFill() {
@@ -812,8 +837,8 @@ function Home() {
               pendingMaintenance={maintenanceMutation.isPending}
               onSetMaintenance={(on) => maintenanceMutation.mutate(on)}
               pendingRotate={rotateKeeperMutation.isPending}
-              onRotatePhrase={(nextPhrase) =>
-                rotateKeeperMutation.mutate(nextPhrase)
+              onRotatePhrase={(currentPhrase, nextPhrase) =>
+                rotateKeeperMutation.mutate({ currentPhrase, nextPhrase })
               }
               blockedAddresses={
                 fillBlocksQuery.data?.ok ? fillBlocksQuery.data.addresses : []
@@ -889,7 +914,7 @@ function Home() {
             to="/changelog"
             className="text-gold underline-offset-2 hover:underline"
           >
-            v1.7.2
+            v{APP_VERSION}
           </Link>
           . {t("footer.blurb")}{" "}
           <button

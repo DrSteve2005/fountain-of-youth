@@ -65,7 +65,7 @@ type FundCardProps = {
   pendingMaintenance: boolean;
   onSetMaintenance: (on: boolean) => void;
   pendingRotate?: boolean;
-  onRotatePhrase?: (nextPhrase: string) => void;
+  onRotatePhrase?: (currentPhrase: string, nextPhrase: string) => void;
   blockedAddresses?: string[];
   pendingBlock?: boolean;
   onBlockAddress?: (address: string) => void;
@@ -113,6 +113,7 @@ export function FundCard({
   const [custom, setCustom] = useState("");
   const [copied, setCopied] = useState(false);
 
+  const [currentPhrase, setCurrentPhrase] = useState("");
   const [nextPhrase, setNextPhrase] = useState("");
   const [nextPhraseAgain, setNextPhraseAgain] = useState("");
   const [blockAddress, setBlockAddress] = useState("");
@@ -260,14 +261,29 @@ export function FundCard({
           onSubmit={(event) => {
             event.preventDefault();
             if (nextPhrase !== nextPhraseAgain) return;
-            onRotatePhrase(nextPhrase);
+            if (currentPhrase.trim().length < 11) return;
+            onRotatePhrase(currentPhrase, nextPhrase);
+            setCurrentPhrase("");
           }}
         >
           <p className="text-sm font-medium text-fg">New keeper phrase</p>
           <p className="text-xs leading-normal text-subtle">
             Six random dictionary words, written down offline. Not four. The
-            old phrase dies when this saves.
+            old phrase dies when this saves, and every open keeper door closes
+            with it. Typing the current one proves the door was not just left
+            unlocked on a borrowed machine.
           </p>
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-medium tracking-wide text-muted uppercase">
+              Current phrase
+            </span>
+            <Input
+              type="password"
+              value={currentPhrase}
+              onChange={(e) => setCurrentPhrase(e.target.value)}
+              autoComplete="current-password"
+            />
+          </label>
           <label className="block">
             <span className="mb-1.5 block text-xs font-medium tracking-wide text-muted uppercase">
               New phrase
@@ -299,6 +315,7 @@ export function FundCard({
             size="sm"
             disabled={
               pendingRotate ||
+              currentPhrase.trim().length < 11 ||
               nextPhrase.length < 11 ||
               nextPhrase !== nextPhraseAgain
             }

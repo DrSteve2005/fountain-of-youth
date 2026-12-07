@@ -47,8 +47,25 @@ export const USERNAME_KEY = "fountain-board-name";
 export const REF_KEY = "fountain-ref";
 /** An invite link stays good on a device for this long. */
 export const REF_TTL_MS = 30 * 86_400_000;
+/**
+ * The release, shown on every page that carries a version. One constant because
+ * five pages were each carrying their own hardcoded string and had drifted as
+ * far apart as v1.5.1 and v1.7.2.
+ *
+ * Not the version of the terms or the privacy notice: those carry their own,
+ * paired with an effective date, and must only move when the text does.
+ */
+export const APP_VERSION = "1.7.3";
+
 export const SITE_ORIGIN = "https://getfountainofyouth.net";
-export const KEEPER_SESSION_KEY = "fountain-keeper-phrase";
+/**
+ * Where the keeper's session token is kept for the tab. The name changed with
+ * the value: this used to hold the keeper phrase itself, and a phrase left over
+ * from before must not be sent where a token is expected.
+ */
+export const KEEPER_SESSION_KEY = "fountain-keeper-session";
+/** The old key, cleared on load so no stored phrase outlives this change. */
+export const KEEPER_LEGACY_SESSION_KEY = "fountain-keeper-phrase";
 export const FEEDBACK_EMAIL = "fountainofyouth.feedback@gmail.com";
 export const LANG_KEY = "fountain-lang";
 /** One grace day after each 7-day streak milestone. Max one held. */
@@ -245,6 +262,12 @@ export type ClaimFail = {
   ok: false;
   error: string;
   retryAfterMs?: number;
+  /**
+   * The pour was handed to the wallet but never confirmed. Not a refusal: the
+   * sats stay spent and the day stays used until the reconciler hears back.
+   * Worth showing as a wait rather than an error.
+   */
+  pending?: boolean;
 };
 
 export type ClaimResult = ClaimOk | ClaimFail;
@@ -442,11 +465,43 @@ export function dayPourFloor(potSats: number): number {
   );
 }
 
+/**
+ * A float in [0, 1) from the platform CSPRNG.
+ *
+ * `Math.random()` is xorshift128+ in V8: its whole internal state can be
+ * recovered from a short run of outputs, after which every later value is
+ * known. That is fine for an animation and wrong for deciding who gets the
+ * jackpot — the pour amounts are published in the recent list, so the outputs
+ * are partly observable, and a warm serverless isolate keeps one generator
+ * alive across requests.
+ *
+ * Web Crypto rather than `node:crypto` on purpose: this module is imported by
+ * client components too, so a `node:` import would break the browser bundle.
+ * `globalThis.crypto` is present in Node 19+ and in every target browser.
+ */
+export function secureUnitRandom(): number {
+  const buf = new Uint32Array(2);
+  globalThis.crypto.getRandomValues(buf);
+  // 53 bits of mantissa, assembled from two draws so the result is uniform
+  // across the whole double range rather than quantised to 2^-32.
+  const high = buf[0]! >>> 5; // 27 bits
+  const low = buf[1]! >>> 6; // 26 bits
+  return (high * 67_108_864 + low) / 9_007_199_254_740_992;
+}
+
+/**
+ * Pick a pour.
+ *
+ * `rand` exists so a test can make the draw deterministic. Leave it unset in
+ * application code: the default is the CSPRNG, and passing `Math.random` here
+ * puts the jackpot back on a predictable generator.
+ */
 export function rollPour(
   maxPayable: number,
   streak: number,
   allowJackpot = true,
   commonOnly = false,
+  rand: () => number = secureUnitRandom,
 ): { amount: number; tier: PourTier } {
   const ceiling = Math.max(MIN_CLAIM_SATS, Math.floor(maxPayable));
   const bands = pourSchedule(ceiling);
@@ -456,10 +511,10 @@ export function rollPour(
   const table = commonOnly ? others.filter((t) => t.tier === "common") : others;
   const otherWeight = table.reduce((s, t) => s + t.weight, 0);
   const picked =
-    Math.random() < jackpotP
+    rand() < jackpotP
       ? bands[0]!
       : (() => {
-          let cursor = Math.random() * otherWeight;
+          let cursor = rand() * otherWeight;
           let next = table[table.length - 1]!;
           for (const tier of table) {
             cursor -= tier.weight;
@@ -476,7 +531,7 @@ export function rollPour(
   const rolled =
     picked.min === picked.max
       ? picked.min
-      : picked.min + Math.floor(Math.random() * (picked.max - picked.min + 1));
+      : picked.min + Math.floor(rand() * (picked.max - picked.min + 1));
   const amount = commonOnly
     ? rolled
     : boostNormalPour(rolled, streak, Math.max(MIN_CLAIM_SATS, jackpot - 1));

@@ -26,6 +26,189 @@ No migration. The release basin is replayed from `faucet_claims` on each claim
 rather than stored, so there is no new column and no backfill. Deploying is
 enough; the first UTC day after deploy starts with a full basin.
 
+## Upgrading to 1.7.3
+
+Run migrations `0029`-`0031` before deploying; `npm run build` applies them when
+`DATABASE_URL` is set. All three are additive — no `DROP`, no `DELETE`, and one
+`UPDATE`, which labels `faucet_pool.keeper_kdf` on a column the same file
+creates. `faucet_drinkers` is untouched.
+
+`0031` is a no-op on an existing spring and exists for a fresh clone. Nine
+objects had only ever been created by the boot-time schema guards and had never
+been written into a migration: `is_hallow`, `is_xmas`, the four `hallow_*`
+repair flags, `tip_ln_address`, `tip_settle_at`, and `faucet_fill_blocks`. A
+clone deployed from `migrations/` alone was missing all nine. It had to land
+before the per-request DDL could go.
+
+Two things to set after deploying:
+
+- `CRON_SECRET` in the host environment, which guards `/api/reconcile`. Unset or
+  under 16 characters means that route answers 404 to everyone and only the
+  in-request fallback reconciles. The cron in `vercel.json` is daily
+  (`17 3 * * *`) because a Vercel Hobby plan rejects a sub-daily expression at
+  build time rather than ignoring it. The daily run is only a floor: the
+  opportunistic pass in `claimSats` is what actually keeps pours and open tips
+  moving.
+- Nothing for the keeper hash. The first successful unlock after deploying
+  re-wraps it under scrypt in place, which is the only moment the phrase is
+  available. The keeper is asked for the phrase once, because the session
+  storage key changed with its meaning.
+
+The content CSP ships as `Content-Security-Policy-Report-Only`. Watch the
+reports, then rename the header and drop the report-only one.
+
+## [1.7.3] - 2026-12-07
+
+Security. No change to pours, bands, odds, the jackpot, limits, streaks, badges
+or the basin. Migrations `0029`-`0031`.
+
+### Security
+- A timed-out payout is no longer treated as a failed one. `payBolt11`
+  (`lib/lightning.server.ts`) now throws `PayRejected` when the wallet refused
+  before attempting the payment, and `PayUnknown` for everything else — a
+  timeout, an aborted request, a dropped relay, or a wallet that answers
+  without a usable preimage. Only `PayRejected` reaches `undoPourReserve`.
+
+  The old catch block treated any throw as proof the sats had not moved: it
+  credited `balance_sats` back, deleted the claim row, and released the dest,
+  ip and jackpot day locks. A hold invoice makes that a loop — the receiver
+  controls settlement, so letting the 28 s `PAY_TIMEOUT_MS` elapse and settling
+  afterwards left the pot restored and the address free to drink again, with
+  the day budget untouched because the claim row was gone. The live wallet
+  balance was the only bound.
+
+  A pour is now born `pay_state = 'pending'` with the invoice's payment hash
+  written before the pay call, so a request that dies mid-flight still leaves a
+  lookup key. `reconcilePendingPours` asks the wallet by hash and promotes to
+  `'sent'` or reverses; `unknown` leaves the row alone for the next pass.
+  `undoPourReserve` and the reconciler both filter on `pay_state = 'pending'`,
+  and the column lands `default 'sent'`, so no claim written before this
+  release is reachable by either.
+- `fetchJson` sets `redirect: "manual"`. It followed redirects by default while
+  only the first URL was ever validated, so any host that passed
+  `assertPublicHttps` could answer `302 Location: http://169.254.169.254/` and
+  be followed to a different scheme, port and host with nothing re-checked.
+  `fetchLnurlJson` follows one hop, re-validated, because a bare `wallet.com`
+  redirecting to `www.wallet.com` is ordinary; two is refused.
+- `isPrivateAddress` replaces the string-prefix host blocklist and is checked
+  against the resolved address via `dns.lookup(host, { all: true })`, every
+  record. The old test matched hostname text, so a name the caller controlled
+  pointing at a private or link-local address passed. `assertPublicHttps` also
+  refuses non-dotted host forms — `https://2130706433/` is `127.0.0.1`, which
+  the previous dotted-quad regex missed — along with hex literals and
+  bracketed IPv6.
+- `rollPour` (`lib/faucet.ts`) draws from `secureUnitRandom`, which assembles 53
+  bits from `crypto.getRandomValues`, rather than `Math.random`. V8's
+  `Math.random` is xorshift128+: its state is recoverable from a short run of
+  outputs, and the pour amount within a band is one draw, published in
+  `recent`. Web Crypto rather than `node:crypto` because this module is in the
+  client bundle. A fifth parameter, `rand`, defaults to the CSPRNG so a test can
+  make the draw deterministic; the first four are unchanged.
+- The keeper phrase is no longer the credential on every keeper request.
+  `verifyKeeper` mints a 32-byte token, stores only its SHA-256 in
+  `faucet_keeper_sessions`, and expires it after four hours with a sliding
+  renewal. All fifteen keeper endpoints take `keeperToken` through
+  `keeperGate`, which still accepts `keeperPhrase` so an already-open tab keeps
+  working. The phrase crossed the wire every 12 s with the wallet poll before,
+  and sat in `sessionStorage` indefinitely.
+- `rotateKeeper` takes the phrase and not a token, so a token lifted off an
+  unlocked machine cannot change the phrase and lock the keeper out. It drops
+  every other session and mints a fresh one. `fund-card.tsx` gained a current-
+  phrase field.
+- Keeper hash is scrypt (N=2^15, r=8, p=1) with a per-install 16-byte salt.
+  `keeper_kdf` records the scheme; a `sha256` row is upgraded in place on the
+  next successful unlock. An unsalted single SHA-256 is crackable at GPU rate
+  from a dump and identical across every install of this code. The cost is paid
+  once per unlock, not per request, which is what the session token buys.
+- Security headers in `vercel.json`: `frame-ancestors 'none'` and
+  `X-Frame-Options: DENY` everywhere except `/embed`, which keeps
+  `frame-ancestors *` because being framed is its job. Plus `Referrer-Policy`,
+  `nosniff`, `Permissions-Policy`, HSTS and `Cross-Origin-Opener-Policy`. The
+  content CSP is report-only for now.
+- `normalizeLnbitsUrl` requires https unless the host is loopback. Over http the
+  admin key went out in clear text on every balance probe and every payout.
+  Private LAN addresses are still allowed — a keeper self-hosting LNbits is not
+  a drinker-supplied address.
+- `PUBLIC_TIP_MINT_CEILING` (40) caps unpaid public tip invoices minted in any
+  ten minutes across all connections. The per-IP hourly cap already counted
+  unpaid ones, so the gap was rotation, which no per-IP limit closes. Unpaid
+  public deposits older than seven days are pruned.
+
+### Changed
+- Boot-time schema guards collapse into one `ensureSchemaOnce`, memoized on
+  `globalThis` in the same idiom as `__fountainReferralSchema__` and clearing
+  its slot on failure. `readPool` was issuing about twenty
+  `alter table ... add column if not exists` statements plus several table scans
+  on every page load and every ten-second poll; a no-op `ALTER` still takes an
+  `ACCESS EXCLUSIVE` lock, so concurrent requests serialised against each
+  other. `migrations/` is the source of truth now and the guard is a safety net
+  for a deploy whose migration step has not run.
+
+  Nothing in that chain may call `ensureSchemaOnce` — it awaits its own promise
+  — so `loadFreeze`, `syncSpringFromPool`, `keeperMatches`, `noteRefusal`,
+  `farmMark`, `isFillHashBlocked` and `refuseBlockedFill` no longer do their own
+  DDL. `ensurePour500Schema` and `ensurePour1000Schema` are gone; `0020` and
+  `0022` own those columns.
+- `readPool` stops replaying work a read cannot change. `assignPour500` and
+  `assignPour1000` run in `claimSats`, where a new claim can move the answer;
+  `syncDonorsFromFills` runs when a fill is credited; `settleOpenPublicTips`
+  moved into `runScheduledUpkeep` behind `/api/reconcile`, so a page view no
+  longer triggers wallet calls. The donor board no longer self-heals on read.
+- `APP_VERSION` (`lib/faucet.ts`) is the one place the release number lives.
+  Five pages each carried their own hardcoded string and had drifted from v1.5.1
+  to v1.7.2: the footer in `routes/index.tsx`, `updated` on `routes/embed.tsx`,
+  `kicker` on `routes/feedback.tsx`, and `faq.kicker` / `know.kicker`, which
+  were translated strings in all three locales. The faq and know pages now read
+  the constant directly — a version number does not need translating — and the
+  six dead copy keys are gone from `lib/copy.ts` and `lib/copy-ms.ts`.
+
+  `routes/terms.tsx` (v1.6.1) and `routes/privacy.tsx` (v1.5.3) deliberately
+  keep their own. Those are document versions paired with an effective date and
+  must only move when the text does.
+- `KEEPER_SESSION_KEY` is `fountain-keeper-session` and holds a token.
+  `KEEPER_LEGACY_SESSION_KEY` is cleared on load so no stored phrase outlives
+  the change. Keeper query keys are a constant rather than the credential, and
+  `lockSpring` calls `closeKeeperDoor` and drops the cached keeper reads.
+
+### Added
+- `src/routes/api/reconcile.ts`, guarded by `CRON_SECRET` with a timing-safe
+  compare and answering 404 to anything else. Runs `runScheduledUpkeep`:
+  pending pours, then open public tips. `reconcileTick` does the same from
+  `claimSats`, gated to one pass every 20 s across instances and two lookups.
+  That pass is the main mechanism, not a fallback — the scheduled run is daily
+  on a Hobby plan, which is far too slow to leave a pending pour waiting on.
+- `creditReconciledPour`. The live path credits the drinker inline after a
+  confirmed pay, so a pour that went pending and then confirmed would otherwise
+  have cost the drinker their streak day and their sats total. Narrower than the
+  live path on purpose: streak, totals and grace token. Hallow and xmas are
+  recomputed from claim history on the next drink, `is_pour_500`/`is_pour_1000`
+  are assigned on the next pour, and invite credit only ever applies to a first
+  drink.
+- `invoicePaymentHash` and `lookupOutgoing` in `lib/lightning.server.ts`.
+  `claimSats` refuses to pay an invoice whose payment hash will not decode,
+  since there would be no way to ask the wallet what became of it.
+- `ClaimFail.pending`, so the claim card can show an unconfirmed pour as a wait
+  rather than an error.
+
+### Fixed
+- `payBolt11` returned `"paid"` when the wallet gave no preimage, recording an
+  unverified pour as settled. It now throws `PayUnknown` and the reconciler
+  confirms it.
+
+### Rejected
+- A global keeper failure counter alongside the per-IP lock. It is a
+  self-denial-of-service: anyone could burn the allowance and lock the real
+  keeper out of their own spring with no way to appeal. The throttles that
+  remain are the per-IP lock, scrypt making each guess cost, and six Diceware
+  words. The per-IP lock is still a nuisance available to someone sharing the
+  keeper's NAT, which is the smaller problem.
+- Proof-of-work on public tips. It needs client work in `fill-sheet.tsx` and
+  `PUBLIC_TIP_MINT_CEILING` already bounds the load on the keeper's wallet.
+  Worth revisiting if tip spam becomes real.
+- Pinning the resolved IP for the LNURL connection, which would close the DNS
+  rebinding window between the lookup and the fetch. Refusing redirects and
+  never echoing a response body to the drinker covers the exploitable part.
+
 ## [1.7.2] - 2026-12-06
 
 One constant. The release basin was throttling harder than the budget

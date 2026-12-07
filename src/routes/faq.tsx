@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { LegalPage, LegalSection } from "@/components/legal-page";
-import { isHallowSeason, isXmasSeason } from "@/lib/faucet";
+import { APP_VERSION, isHallowSeason, isXmasSeason } from "@/lib/faucet";
 import { useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/faq")({
@@ -13,7 +13,7 @@ export const Route = createFileRoute("/faq")({
 function FaqPage() {
   const { t } = useI18n();
   return (
-    <LegalPage kicker={t("faq.kicker")} title={t("nav.faq")} updated={t("faq.updated")}>
+    <LegalPage kicker={`v${APP_VERSION}`} title={t("nav.faq")} updated={t("faq.updated")}>
       <LegalSection title={t("faq.maint.title")}>
         <p>{t("faq.maint.body")}</p>
       </LegalSection>

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { LegalPage, LegalSection } from "@/components/legal-page";
+import { APP_VERSION } from "@/lib/faucet";
 import { useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/know")({
@@ -12,7 +13,7 @@ export const Route = createFileRoute("/know")({
 function KnowPage() {
   const { t } = useI18n();
   return (
-    <LegalPage kicker={t("know.kicker")} title={t("nav.know")} updated={t("know.updated")}>
+    <LegalPage kicker={`v${APP_VERSION}`} title={t("nav.know")} updated={t("know.updated")}>
       <p>{t("know.lead")}</p>
 
       <LegalSection title={t("know.keys.title")}>

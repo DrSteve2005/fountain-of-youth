@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { LegalPage, LegalSection } from "@/components/legal-page";
 import { Button } from "@/components/ui/button";
-import { FEEDBACK_EMAIL } from "@/lib/faucet";
+import { APP_VERSION, FEEDBACK_EMAIL } from "@/lib/faucet";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -32,7 +32,11 @@ function FeedbackPage() {
   }
 
   return (
-    <LegalPage kicker="v1.5.1" title={t("nav.feedback")} updated="17 October 2026">
+    <LegalPage
+      kicker={`v${APP_VERSION}`}
+      title={t("nav.feedback")}
+      updated="17 October 2026"
+    >
       <p>
         {t("feedback.lead")}{" "}
         <a

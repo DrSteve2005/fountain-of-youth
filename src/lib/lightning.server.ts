@@ -8,7 +8,6 @@ import {
   lightningHostPage,
   lnurlProblem,
   parseLightningBody,
-  payFailureMessage,
 } from "@/lib/lightning-body";
 
 export {
@@ -38,6 +37,62 @@ const LEGACY_WRAP_SALT =
 const LNURL_TIMEOUT_MS = 8_000;
 const WALLET_TIMEOUT_MS = 14_000;
 const PAY_TIMEOUT_MS = 28_000;
+
+/**
+ * The wallet said no before it tried: no sats left, bad key, malformed invoice.
+ * Nothing is in flight, so the caller may safely put the pour back in the pot.
+ */
+export class PayRejected extends Error {
+  readonly name = "PayRejected";
+}
+
+/**
+ * The outcome is not known. A timeout, an aborted request, a dropped relay, or
+ * a wallet that answered without proof of settlement. The payment may yet
+ * settle, so the caller must NOT refund or unlock anything — hold the pour and
+ * let the reconciler ask the wallet about it by payment hash.
+ *
+ * Every error that is not a recognised pre-flight rejection lands here. That is
+ * deliberate: an honest slow pour costs the drinker a minute's wait, while the
+ * other way round costs the keeper the wallet.
+ */
+export class PayUnknown extends Error {
+  readonly name = "PayUnknown";
+}
+
+/** Signals that mean the wallet refused before attempting the payment. */
+const PREFLIGHT_REJECTION =
+  /insufficient|not enough|no funds|empty wallet|overdraw|quota|rate.?limit|unauthoriz|invalid (api )?key|forbidden|invalid invoice|malformed|decode|not implemented|expired invoice|self.?payment/i;
+
+/**
+ * Sort a pay failure into "definitely not sent" and "unknown". Only the first
+ * bucket may be refunded. `status` is the HTTP status when one was received —
+ * an answer from LNbits at all means the request reached it.
+ */
+function classifyPayError(err: unknown, status?: number): PayRejected | PayUnknown {
+  const message = err instanceof Error ? err.message : String(err ?? "");
+  if (err instanceof PayRejected || err instanceof PayUnknown) return err;
+  const code =
+    err && typeof err === "object" && "code" in err
+      ? String((err as { code?: unknown }).code ?? "")
+      : "";
+  if (PREFLIGHT_REJECTION.test(message) || PREFLIGHT_REJECTION.test(code)) {
+    return new PayRejected(message || "The wallet refused the pour.");
+  }
+  // 401/403 reached the wallet and were turned away by it; 400/422 mean it would
+  // not even parse the request. Everything else (5xx, 408, 429 without a quota
+  // signal, no status at all) could have been attempted.
+  if (status === 400 || status === 401 || status === 403 || status === 422) {
+    return new PayRejected(message || "The wallet refused the pour.");
+  }
+  return new PayUnknown(message || "The wallet did not confirm the pour.");
+}
+
+/** What the wallet says about a payment we already asked it to make. */
+export type OutgoingPayment = {
+  state: "sent" | "failed" | "unknown";
+  preimage?: string;
+};
 
 export type WalletBlob = {
   kind: WalletKind;
@@ -208,26 +263,72 @@ async function withTimeout<T>(
   }
 }
 
+const HOST_NOT_ALLOWED = "That Lightning host is not allowed.";
+
+/**
+ * Names that should never be reached, independent of what they resolve to.
+ * The resolved-address check below is the real control — this only saves a DNS
+ * lookup on the obvious ones.
+ */
 function isBlockedHost(host: string): boolean {
-  const h = host.toLowerCase();
-  if (
+  const h = host.toLowerCase().replace(/\.$/, "");
+  return (
     h === "localhost" ||
-    h === "127.0.0.1" ||
-    h === "0.0.0.0" ||
-    h === "::1" ||
     h === "metadata.google.internal" ||
+    h === "metadata.goog" ||
+    h.endsWith(".localhost") ||
     h.endsWith(".local") ||
     h.endsWith(".internal") ||
-    h.startsWith("10.") ||
-    h.startsWith("192.168.") ||
-    h.startsWith("169.254.") ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(h)
-  ) {
-    return true;
+    h.endsWith(".home.arpa") ||
+    h.endsWith(".onion")
+  );
+}
+
+/**
+ * True for any IPv4/IPv6 literal that is not public unicast: loopback, private,
+ * link-local (which is where cloud metadata lives), CGNAT, multicast,
+ * broadcast, reserved, and the IPv4-mapped/compatible IPv6 forms that smuggle
+ * those through.
+ *
+ * Checked against the *resolved* address, not the hostname. A name the attacker
+ * controls can point anywhere, so matching on the text of the host — which is
+ * all the previous version did — stops nothing.
+ */
+function isPrivateAddress(address: string): boolean {
+  const addr = address.toLowerCase().trim().replace(/^\[|\]$/g, "");
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(addr);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if ([a, b, Number(v4[3]), Number(v4[4])].some((n) => n > 255)) return true;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a === 169 && b === 254) return true; // link-local / metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 192 && b === 0) return true; // 192.0.0/24, 192.0.2/24
+    if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+    if (a === 198 && b === 51) return true; // documentation
+    if (a === 203 && b === 0) return true; // documentation
+    if (a >= 224) return true; // multicast, reserved, broadcast
+    return false;
   }
+  // IPv6
+  if (addr === "::" || addr === "::1") return true;
+  if (/^f[cd]/.test(addr)) return true; // unique local
+  if (/^fe[89ab]/.test(addr)) return true; // link-local
+  if (/^ff/.test(addr)) return true; // multicast
+  // ::ffff:127.0.0.1 and friends — judge the embedded v4
+  const mapped = /(?:^|:)((?:\d{1,3}\.){3}\d{1,3})$/.exec(addr);
+  if (mapped?.[1]) return isPrivateAddress(mapped[1]);
+  if (/^(0*:)*0*1?$/.test(addr)) return true;
   return false;
 }
 
+/**
+ * Parse a URL and insist it is https on 443, with a hostname that is neither
+ * blocked by name nor an address literal. Does not resolve DNS — that happens
+ * in `assertResolvesPublic`, which every request must also pass.
+ */
 function assertPublicHttps(raw: string): URL {
   let url: URL;
   try {
@@ -239,21 +340,80 @@ function assertPublicHttps(raw: string): URL {
     throw new Error("Lightning addresses must use HTTPS.");
   }
   if (url.port && url.port !== "443") {
-    throw new Error("That Lightning host is not allowed.");
+    throw new Error(HOST_NOT_ALLOWED);
   }
   const host = url.hostname;
-  if (isBlockedHost(host) || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":")) {
-    throw new Error("That Lightning host is not allowed.");
+  if (!host || isBlockedHost(host)) {
+    throw new Error(HOST_NOT_ALLOWED);
   }
+  // No address literals at all: a Lightning address is a name. This also rules
+  // out the decimal/octal/hex integer forms of an IPv4 address
+  // (https://2130706433/ is 127.0.0.1), which the old dotted-quad test missed.
+  if (/^\d+$/.test(host) || /^0x/i.test(host) || host.includes(":")) {
+    throw new Error(HOST_NOT_ALLOWED);
+  }
+  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) {
+    throw new Error(HOST_NOT_ALLOWED);
+  }
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+\.?$/i.test(host)) {
+    throw new Error(HOST_NOT_ALLOWED);
+  }
+  return url;
+}
+
+/**
+ * Resolve the host and refuse if any address it answers with is non-public.
+ *
+ * Every address is checked, not just the first: a name that returns one public
+ * and one private address must not be reachable. This still leaves a DNS
+ * rebinding window — the name could resolve differently when fetch connects —
+ * which is why this is paired with `redirect: "manual"` and with never echoing
+ * a response body back to the drinker.
+ */
+async function assertResolvesPublic(host: string): Promise<void> {
+  const { lookup } = await import("node:dns/promises");
+  let addresses: { address: string }[];
+  try {
+    addresses = await lookup(host, { all: true, verbatim: true });
+  } catch {
+    throw new Error("That Lightning address could not be reached.");
+  }
+  if (addresses.length === 0) {
+    throw new Error("That Lightning address could not be reached.");
+  }
+  for (const entry of addresses) {
+    if (isPrivateAddress(entry.address)) {
+      throw new Error(HOST_NOT_ALLOWED);
+    }
+  }
+}
+
+/** A URL that passed both the shape check and the resolved-address check. */
+async function assertReachable(raw: string): Promise<URL> {
+  const url = assertPublicHttps(raw);
+  await assertResolvesPublic(url.hostname);
   return url;
 }
 
 function normalizeLnbitsUrl(raw: string): string {
   const url = new URL(raw.trim());
+  const host = url.hostname.toLowerCase();
+  const loopback = host === "localhost" || host === "127.0.0.1" || host === "::1";
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     throw new Error("LNbits URL must start with https://");
   }
-  if (isBlockedHost(url.hostname) && url.hostname !== "localhost") {
+  // The admin key travels in the X-Api-Key header on every balance probe and
+  // every payout. Over http: that is in the clear on the wire, so it is only
+  // allowed when the wallet is on this machine.
+  if (url.protocol === "http:" && !loopback) {
+    throw new Error(
+      "An LNbits URL must use https:// — an http:// one would send your admin key in the clear.",
+    );
+  }
+  // A keeper self-hosting LNbits on their own LAN is legitimate, so private
+  // addresses are allowed here, unlike for a drinker-supplied Lightning
+  // address. Only names that cannot be a real host are refused.
+  if (isBlockedHost(host) && !loopback) {
     throw new Error("That LNbits host is not allowed.");
   }
   const path = url.pathname.replace(/\/$/, "");
@@ -276,9 +436,21 @@ function validateNwcUrl(raw: string): string {
   return nwc;
 }
 
+/**
+ * `redirect: "manual"` is load-bearing, not tidiness.
+ *
+ * fetch follows redirects by default, and only the *first* URL was ever
+ * validated. A host that passed every check could answer
+ * `302 Location: http://169.254.169.254/...` and the request would go there —
+ * different scheme, different port, different host, nothing re-checked. That
+ * turned the whole host blocklist into a formality. A redirect is now a dead
+ * end: callers that legitimately need to follow one re-validate the target and
+ * fetch it themselves (see fetchLnurlJson).
+ */
 async function fetchJson(url: string, init: RequestInit, timeoutMs: number) {
   const response = await fetch(url, {
     ...init,
+    redirect: "manual",
     signal: AbortSignal.timeout(timeoutMs),
     headers: {
       accept: "application/json",
@@ -286,11 +458,62 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs: number) {
       ...(init.headers ?? {}),
     },
   });
+  if (response.status >= 300 && response.status < 400) {
+    const location = response.headers.get("location")?.trim() ?? "";
+    // Handed back rather than followed. Only fetchLnurlJson acts on it, and
+    // only after putting the target through the same checks as the original.
+    return {
+      ok: false,
+      status: response.status,
+      data: null,
+      redirectTo: location ? new URL(location, url).toString() : "",
+    };
+  }
   const text = await response.text();
   if (text.length > 80_000) throw new Error("Lightning host returned too much data.");
   const data = parseLightningBody(text);
   if (data === undefined) throw new Error(lightningHostPage());
-  return { ok: response.ok, status: response.status, data };
+  return { ok: response.ok, status: response.status, data, redirectTo: "" };
+}
+
+/**
+ * GET an LNURL endpoint, following at most one redirect.
+ *
+ * A bare `wallet.com` that redirects to `www.wallet.com` is ordinary and should
+ * keep working, so one hop is allowed — but the target goes through the same
+ * shape and resolved-address checks as the original, which is the part that was
+ * missing when fetch followed redirects silently. Two hops is a refusal: it is
+ * not a pattern real LNURL hosts need, and each hop is another chance to land
+ * somewhere internal.
+ */
+async function fetchLnurlJson(url: URL, timeoutMs: number) {
+  const first = await fetchJson(url.toString(), { method: "GET" }, timeoutMs);
+  if (first.status < 300 || first.status >= 400) return first;
+  if (!first.redirectTo) {
+    throw new Error("That Lightning host redirected without saying where.");
+  }
+  const next = await assertReachable(first.redirectTo);
+  const second = await fetchJson(next.toString(), { method: "GET" }, timeoutMs);
+  if (second.status >= 300 && second.status < 400) {
+    throw new Error("That Lightning host redirected too many times.");
+  }
+  return second;
+}
+
+/**
+ * The invoice's own payment hash. Decoded from the bolt11 before it is paid, so
+ * a pour always has a lookup key even if the pay call never returns.
+ */
+export function invoicePaymentHash(bolt11: string): string | null {
+  try {
+    const decoded = decodeBolt11(bolt11);
+    const section = decoded.sections.find((s) => s.name === "payment_hash");
+    if (!section || !("value" in section)) return null;
+    const value = String(section.value).trim().toLowerCase();
+    return /^[0-9a-f]{64}$/.test(value) ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 export function invoiceAmountMsat(bolt11: string): number | null {
@@ -332,10 +555,10 @@ export async function lnurlPayInvoice(
     throw new Error("Paste a Lightning address like you@wallet.com.");
   }
 
-  const safe = assertPublicHttps(lnurlpUrl);
+  const safe = await assertReachable(lnurlpUrl);
   let first: { ok: boolean; data: unknown };
   try {
-    first = await fetchJson(safe.toString(), { method: "GET" }, LNURL_TIMEOUT_MS);
+    first = await fetchLnurlJson(safe, LNURL_TIMEOUT_MS);
   } catch (err) {
     throw new Error(invoiceFailureMessage(err));
   }
@@ -353,7 +576,7 @@ export async function lnurlPayInvoice(
   if (pay.tag !== "payRequest" || !pay.callback) {
     throw new Error("That Lightning address cannot receive a pour.");
   }
-  const callback = assertPublicHttps(pay.callback);
+  const callback = await assertReachable(pay.callback);
   const msat = amountSats * 1000;
   const min = Number(pay.minSendable ?? 0);
   const max = Number(pay.maxSendable ?? 0);
@@ -368,7 +591,7 @@ export async function lnurlPayInvoice(
   payUrl.searchParams.set("amount", String(msat));
   let second: { ok: boolean; data: unknown };
   try {
-    second = await fetchJson(payUrl.toString(), { method: "GET" }, LNURL_TIMEOUT_MS);
+    second = await fetchLnurlJson(payUrl, LNURL_TIMEOUT_MS);
   } catch (err) {
     throw new Error(invoiceFailureMessage(err));
   }
@@ -562,6 +785,15 @@ export async function lookupDepositPaid(
   throw new Error("Wallet is not configured.");
 }
 
+/**
+ * Ask the wallet to pay an invoice.
+ *
+ * Returns the preimage on confirmed settlement. Throws `PayRejected` when the
+ * wallet refused without attempting it, and `PayUnknown` for everything else —
+ * including a wallet that answered without proof of settlement, which is not
+ * the same as a successful payment. The caller must treat the two differently:
+ * only `PayRejected` is safe to refund.
+ */
 export async function payBolt11(blob: WalletBlob, bolt11: string): Promise<string> {
   if (blob.kind === "nwc" && blob.nwc) {
     const client = await openNwc(blob.nwc);
@@ -569,15 +801,22 @@ export async function payBolt11(blob: WalletBlob, bolt11: string): Promise<strin
       const res = await withTimeout(
         client.payInvoice({ invoice: bolt11 }),
         PAY_TIMEOUT_MS,
-        "Payment timed out. The pour was not sent.",
+        "The wallet did not confirm the pour in time.",
       );
-      return res.preimage || "paid";
+      const preimage = res.preimage?.trim();
+      if (!preimage || preimage.length < 8) {
+        // No proof. It may well have gone out; the reconciler decides.
+        throw new PayUnknown("The wallet answered without a preimage.");
+      }
+      return preimage;
+    } catch (err) {
+      throw classifyPayError(err);
     } finally {
       client.close();
     }
   }
   if (blob.kind === "lnbits" && blob.lnbitsUrl && blob.lnbitsKey) {
-    let res: { ok: boolean; data: unknown };
+    let res: { ok: boolean; status: number; data: unknown };
     try {
       res = await fetchJson(
         `${blob.lnbitsUrl}/api/v1/payments`,
@@ -592,19 +831,112 @@ export async function payBolt11(blob: WalletBlob, bolt11: string): Promise<strin
         PAY_TIMEOUT_MS,
       );
     } catch (err) {
-      throw new Error(payFailureMessage(err));
+      // No HTTP answer at all: aborted, timed out, connection dropped. LNbits
+      // may still be paying it.
+      throw classifyPayError(err);
     }
     if (!res.ok) {
       const detail =
         res.data && typeof res.data === "object"
           ? String((res.data as { detail?: string }).detail ?? "")
           : "";
-      throw new Error(payFailureMessage(new Error(detail || "LNbits could not send the pour.")));
+      throw classifyPayError(
+        new Error(detail || "LNbits could not send the pour."),
+        res.status,
+      );
     }
-    const row = (res.data ?? {}) as { payment_hash?: string; preimage?: string };
-    return row.payment_hash || row.preimage || "paid";
+    const row = (res.data ?? {}) as { preimage?: string; payment_hash?: string };
+    const preimage = row.preimage?.trim();
+    if (!preimage || preimage.length < 8 || /^0+$/.test(preimage)) {
+      // LNbits answers 201 as soon as it accepts the payment; a zero or absent
+      // preimage means it has not settled yet.
+      throw new PayUnknown("LNbits accepted the pour but has not settled it.");
+    }
+    return preimage;
   }
-  throw new Error("Wallet is not configured.");
+  throw new PayRejected("Wallet is not configured.");
+}
+
+/**
+ * What became of a payment we already handed to the wallet, by payment hash.
+ *
+ * "unknown" is the honest answer whenever the wallet cannot be reached or does
+ * not recognise the question — never read it as failure. A caller that refunds
+ * on "unknown" reintroduces the bug this exists to close.
+ */
+export async function lookupOutgoing(
+  blob: WalletBlob,
+  paymentHash: string,
+): Promise<OutgoingPayment> {
+  if (!/^[0-9a-f]{64}$/.test(paymentHash)) return { state: "unknown" };
+  if (blob.kind === "nwc" && blob.nwc) {
+    const client = await openNwc(blob.nwc);
+    try {
+      const tx = await withTimeout(
+        client.lookupInvoice({ payment_hash: paymentHash }),
+        WALLET_TIMEOUT_MS,
+        "Wallet did not answer.",
+      );
+      if (nwcSettled(tx)) {
+        return { state: "sent", preimage: tx.preimage?.trim() || undefined };
+      }
+      if (tx.state === "failed") return { state: "failed" };
+      return { state: "unknown" };
+    } catch (err) {
+      // NOT_FOUND for an outgoing hash means the wallet never took it on. Any
+      // other error says nothing about the payment.
+      const message = err instanceof Error ? err.message : String(err ?? "");
+      const code =
+        err && typeof err === "object" && "code" in err
+          ? String((err as { code?: unknown }).code ?? "")
+          : "";
+      if (/not.?found|no such|unknown payment/i.test(`${code} ${message}`)) {
+        return { state: "failed" };
+      }
+      return { state: "unknown" };
+    } finally {
+      client.close();
+    }
+  }
+  if (blob.kind === "lnbits" && blob.lnbitsUrl && blob.lnbitsKey) {
+    let res: { ok: boolean; status: number; data: unknown };
+    try {
+      res = await fetchJson(
+        `${blob.lnbitsUrl}/api/v1/payments/${encodeURIComponent(paymentHash)}`,
+        { method: "GET", headers: { "X-Api-Key": blob.lnbitsKey } },
+        WALLET_TIMEOUT_MS,
+      );
+    } catch {
+      return { state: "unknown" };
+    }
+    if (res.status === 404) return { state: "failed" };
+    if (!res.ok || !res.data || typeof res.data !== "object") {
+      return { state: "unknown" };
+    }
+    const row = res.data as {
+      paid?: boolean;
+      pending?: boolean;
+      status?: string;
+      preimage?: string;
+      details?: { pending?: boolean; preimage?: string };
+    };
+    const preimage = (row.preimage ?? row.details?.preimage ?? "").trim();
+    const settled =
+      row.paid === true ||
+      row.status === "success" ||
+      row.status === "settled" ||
+      (preimage.length >= 8 && !/^0+$/.test(preimage));
+    if (settled) {
+      return {
+        state: "sent",
+        preimage: preimage && !/^0+$/.test(preimage) ? preimage : undefined,
+      };
+    }
+    const pending = row.pending ?? row.details?.pending;
+    if (row.status === "failed" || pending === false) return { state: "failed" };
+    return { state: "unknown" };
+  }
+  return { state: "unknown" };
 }
 
 export async function invoiceQrDataUrl(bolt11: string): Promise<string> {
