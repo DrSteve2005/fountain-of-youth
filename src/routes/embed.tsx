@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { LegalPage } from "@/components/legal-page";
 import { PotBadge } from "@/components/pot-badge";
 import { Button } from "@/components/ui/button";
+import { APP_VERSION } from "@/lib/faucet";
 import { getPublicPot } from "@/lib/faucet-api";
 import { useI18n } from "@/lib/i18n";
 
@@ -81,7 +82,11 @@ function EmbedPage() {
   }
 
   return (
-    <LegalPage kicker={t("embed.kicker")} title={t("nav.embed")} updated="v1.5.1">
+    <LegalPage
+      kicker={t("embed.kicker")}
+      title={t("nav.embed")}
+      updated={`v${APP_VERSION}`}
+    >
       <p>{t("embed.help")}</p>
 
       <div className="max-w-[280px]">

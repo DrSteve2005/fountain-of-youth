@@ -10,11 +10,52 @@ export const Route = createFileRoute("/changelog")({
 
 function ChangelogPage() {
   return (
-    <LegalPage kicker="the spring" title="Changelog" updated="6 December 2026">
+    <LegalPage kicker="the spring" title="Changelog" updated="7 December 2026">
       <p>
         What changed in public. No commit noise. The fountain is still a
         fountain.
       </p>
+
+      <LegalSection title="1.7.3 — 7 December 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            A security release. Nothing changed in what you get: same pours,
+            same bands, same odds, same jackpot, same limits, same streaks,
+            same badges.
+          </li>
+          <li>
+            When a pour is slow, the spring now waits to hear from your wallet
+            instead of assuming the worst. You may see a note that the pour was
+            sent but not confirmed yet — that is the honest answer, and it
+            settles itself within a minute or so. Before, a slow payment could
+            be written off as failed while it was still on its way.
+          </li>
+          <li>
+            The draw now comes from the same kind of randomness used for keys
+            and seeds, rather than the ordinary sort a browser or a server uses
+            for shuffling. Your odds are unchanged. It is simply no longer the
+            sort of random that could in principle be worked out from watching
+            enough pours.
+          </li>
+          <li>
+            The spring is stricter about which hosts it will fetch a Lightning
+            invoice from. Ordinary Lightning addresses are unaffected. A very
+            unusual one might now be refused; if yours stops working, the
+            feedback page is the place to say so.
+          </li>
+          <li>
+            The keeper's door was rebuilt. The keeper phrase is no longer kept
+            on the device or sent with every check, and the spring now holds it
+            the way a password should be held. Changing it asks for the current
+            one.
+          </li>
+          <li>
+            Pages should feel quicker. The fountain was redoing a pile of
+            database work on every single page load and every refresh, and now
+            does it once.
+          </li>
+        </ul>
+      </LegalSection>
 
       <LegalSection title="1.7.2 — 6 December 2026">
         <ul className="list-disc space-y-1 pl-5">

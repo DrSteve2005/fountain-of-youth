@@ -157,9 +157,66 @@ async function hashToken(token: string): Promise<string> {
   return createHash("sha256").update(`fountain:${token}`).digest("hex");
 }
 
+/**
+ * The original keeper hash: one round of SHA-256, unsalted.
+ *
+ * Still needed to read a hash written before the scrypt upgrade, and to accept
+ * the `KEEPER_HASH` the environment seeds a fresh install with. Never used for
+ * a new write — see `scryptKeeper`.
+ */
 async function hashKeeper(phrase: string): Promise<string> {
   const { createHash } = await import("node:crypto");
   return createHash("sha256").update(`fountain:${phrase.trim()}`).digest("hex");
+}
+
+/**
+ * Keeper hash, properly.
+ *
+ * An unsalted single SHA-256 is crackable at full GPU rate from a database
+ * dump, and identical across every install of this code, so one precomputed
+ * table covers all of them. scrypt with a per-install salt makes each guess
+ * cost memory and time, and makes work done against one spring worthless
+ * against another.
+ *
+ * N = 2^15 lands around a tenth of a second on Vercel's runtime. That is paid
+ * once per unlock, not per keeper request, because a successful unlock hands
+ * back a session token — which is the other half of this change.
+ */
+const KEEPER_SCRYPT = { N: 1 << 15, r: 8, p: 1, keylen: 32 } as const;
+
+async function scryptKeeper(phrase: string, saltHex: string): Promise<string> {
+  const { scrypt } = await import("node:crypto");
+  const { Buffer } = await import("node:buffer");
+  const salt = Buffer.from(saltHex, "hex");
+  return new Promise<string>((resolve, reject) => {
+    scrypt(
+      phrase.trim(),
+      salt,
+      KEEPER_SCRYPT.keylen,
+      {
+        N: KEEPER_SCRYPT.N,
+        r: KEEPER_SCRYPT.r,
+        p: KEEPER_SCRYPT.p,
+        maxmem: 128 * 1024 * 1024,
+      },
+      (err, derived) => {
+        if (err) reject(err);
+        else resolve(derived.toString("hex"));
+      },
+    );
+  });
+}
+
+/** Write the phrase under scrypt with a fresh salt. Used on rotate and upgrade. */
+async function storeKeeperScrypt(sql: Sql, phrase: string): Promise<void> {
+  const { randomBytes } = await import("node:crypto");
+  const salt = randomBytes(16).toString("hex");
+  const hash = await scryptKeeper(phrase, salt);
+  await sql`
+    update faucet_pool
+    set keeper_hash = ${hash}, keeper_salt = ${salt}, keeper_kdf = ${"scrypt"}
+    where id = 1
+  `;
 }
 
 /** First few misses are free (fat fingers); after that the wait doubles each miss. */
@@ -195,7 +252,6 @@ const LOCKED_MESSAGE = "Too many attempts. The spring has sealed itself for a wh
 
 async function keeperMatches(phrase: string): Promise<KeeperCheck> {
   const sql = await getSql();
-  await ensureKeeperAttemptSchema(sql);
   const ipHash = await hashKeeperIp(await clientIp());
 
   const row = (
@@ -211,26 +267,35 @@ async function keeperMatches(phrase: string): Promise<KeeperCheck> {
     }
   }
 
-  await sql.query(
-    "alter table faucet_pool add column if not exists keeper_hash text",
-  );
+  // A fresh install starts from the environment's SHA-256 hash and upgrades to
+  // scrypt on the first successful unlock, so nothing has to be re-entered.
   if (/^[0-9a-f]{64}$/.test(KEEPER_HASH)) {
     await sql.query(
-      "update faucet_pool set keeper_hash = $1 where id = 1 and (keeper_hash is null or keeper_hash = '')",
+      "update faucet_pool set keeper_hash = $1, keeper_kdf = 'sha256' where id = 1 and (keeper_hash is null or keeper_hash = '')",
       [KEEPER_HASH],
     );
   }
-  const expected = (
-    await sql<{ keeper_hash: string | null }>`
-    select keeper_hash from faucet_pool where id = 1
+  const stored = (
+    await sql<{
+      keeper_hash: string | null;
+      keeper_salt: string | null;
+      keeper_kdf: string | null;
+    }>`
+    select keeper_hash, keeper_salt, keeper_kdf from faucet_pool where id = 1
   `
-  )[0]?.keeper_hash;
+  )[0];
+  const expected = stored?.keeper_hash;
 
   let matched = false;
+  let legacy = false;
   if (expected) {
-    const got = await hashKeeper(phrase);
     const { timingSafeEqual } = await import("node:crypto");
     const { Buffer } = await import("node:buffer");
+    const scrypted = stored?.keeper_kdf === "scrypt" && stored.keeper_salt;
+    const got = scrypted
+      ? await scryptKeeper(phrase, stored.keeper_salt!)
+      : await hashKeeper(phrase);
+    legacy = !scrypted;
     const a = Buffer.from(expected, "hex");
     const b = Buffer.from(got, "hex");
     matched = a.length === b.length && timingSafeEqual(a, b);
@@ -238,6 +303,15 @@ async function keeperMatches(phrase: string): Promise<KeeperCheck> {
 
   if (matched) {
     await sql`delete from faucet_keeper_attempts where ip_hash = ${ipHash}`;
+    if (legacy) {
+      // Right phrase, old hash. Re-wrap it under scrypt now that we have the
+      // plaintext in hand; this is the only moment it is available.
+      try {
+        await storeKeeperScrypt(sql, phrase);
+      } catch (err) {
+        console.warn("[keeper] could not upgrade the stored hash:", err);
+      }
+    }
     return { ok: true };
   }
 
@@ -255,6 +329,103 @@ async function keeperMatches(phrase: string): Promise<KeeperCheck> {
   return lockMs > 0
     ? { ok: false, error: LOCKED_MESSAGE, retryAfterMs: lockMs }
     : { ok: false, error: "Not the keeper." };
+}
+
+/**
+ * How long a keeper session lives, refreshed on every use. Long enough to work
+ * through a session at the dashboard, short enough that a token lifted off a
+ * machine goes stale on its own.
+ */
+const KEEPER_SESSION_TTL_HOURS = 4;
+
+async function hashSessionToken(token: string): Promise<string> {
+  const { createHash } = await import("node:crypto");
+  return createHash("sha256").update(`keeper-session:${token}`).digest("hex");
+}
+
+/**
+ * Hand back a bearer token for a keeper who has just proved the phrase.
+ *
+ * The phrase used to be the credential on every keeper request: sent in the
+ * body of a poll every twelve seconds, parked in sessionStorage, and good
+ * forever once read. A token is sent instead, only its hash is stored, and it
+ * expires. The phrase now crosses the wire once per unlock.
+ */
+async function mintKeeperSession(sql: Sql): Promise<{ token: string; expiresAt: string }> {
+  const { randomBytes } = await import("node:crypto");
+  const token = randomBytes(32).toString("base64url");
+  const row = (
+    await sql<{ expires_at: Date | string }>`
+      insert into faucet_keeper_sessions (token_hash, expires_at)
+      values (
+        ${await hashSessionToken(token)},
+        now() + ${`${KEEPER_SESSION_TTL_HOURS} hours`}::interval
+      )
+      returning expires_at
+    `
+  )[0];
+  // Opportunistic tidy-up; the table is tiny and only the keeper writes to it.
+  await sql`delete from faucet_keeper_sessions where expires_at < now() - interval '7 days'`;
+  return {
+    token,
+    expiresAt: row?.expires_at ? toIso(row.expires_at) : new Date().toISOString(),
+  };
+}
+
+/** True when the token is live. Sliding expiry: using it keeps it alive. */
+async function keeperSessionValid(sql: Sql, token: string): Promise<boolean> {
+  if (token.length < 16) return false;
+  const row = (
+    await sql<{ token_hash: string }>`
+      update faucet_keeper_sessions
+      set
+        last_seen_at = now(),
+        expires_at = now() + ${`${KEEPER_SESSION_TTL_HOURS} hours`}::interval
+      where token_hash = ${await hashSessionToken(token)}
+        and expires_at > now()
+      returning token_hash
+    `
+  )[0];
+  return Boolean(row);
+}
+
+async function endKeeperSession(sql: Sql, token: string): Promise<void> {
+  if (!token) return;
+  await sql`
+    delete from faucet_keeper_sessions where token_hash = ${await hashSessionToken(token)}
+  `;
+}
+
+/** What every keeper endpoint accepts: a session token, or the phrase itself. */
+type KeeperCredential = {
+  keeperPhrase?: string | undefined;
+  keeperToken?: string | undefined;
+};
+
+const KEEPER_CREDENTIAL = {
+  keeperPhrase: z.string().min(1).max(80).optional(),
+  keeperToken: z.string().min(16).max(400).optional(),
+};
+
+const DOOR_CLOSED = "The spring door closed. Unlock it again.";
+
+/**
+ * Authorise a keeper request.
+ *
+ * A token is the normal path. The phrase is still accepted so a tab that was
+ * already open when this deployed keeps working, and so a fresh install can be
+ * driven before anything has minted a session.
+ */
+async function keeperGate(data: KeeperCredential): Promise<KeeperCheck> {
+  const token = data.keeperToken?.trim() ?? "";
+  if (token) {
+    const sql = await getSql();
+    if (await keeperSessionValid(sql, token)) return { ok: true };
+    return { ok: false, error: DOOR_CLOSED };
+  }
+  const phrase = data.keeperPhrase?.trim() ?? "";
+  if (!phrase) return { ok: false, error: "Not the keeper." };
+  return keeperMatches(phrase);
 }
 
 function toIso(value: Date | string): string {
@@ -307,6 +478,57 @@ function toLeader(row: DrinkerRow, freeze?: StreakFreeze | null): LeaderEntry {
     xmas: Boolean(row.is_xmas),
     referrals: Number(row.referral_count ?? 0),
   };
+}
+
+/**
+ * Schema and one-shot repairs, once per server instance.
+ *
+ * These used to run on every request: readPool alone issued about twenty
+ * `alter table ... add column if not exists` statements plus several table
+ * scans, on every page load and every ten-second poll. A no-op ALTER is not
+ * free — it takes an ACCESS EXCLUSIVE lock, so concurrent requests serialised
+ * against each other — and the scans cost real Neon compute.
+ *
+ * migrations/ is the source of truth for the schema now (0031 backfilled the
+ * nine objects that had only ever been created here). This stays as a safety
+ * net for a deploy whose migration step has not run yet, and to carry the
+ * flag-gated one-shot repairs, which are cheap after their first pass.
+ *
+ * Nothing in the chain below may call this function: it awaits its own promise,
+ * so a re-entrant call would deadlock. Helpers that used to do their own DDL
+ * now do none.
+ */
+const schemaRef = globalThis as typeof globalThis & {
+  __fountainSchemaOnce__?: Promise<void>;
+};
+
+async function ensureSchemaOnce(sql: Sql): Promise<void> {
+  schemaRef.__fountainSchemaOnce__ ??= (async () => {
+    const lightning = await import("@/lib/lightning.server");
+    await lightning.ensureLightningSchema(sql);
+    await ensureStreakSchema(sql);
+    await ensureLegacySchema(sql);
+    await ensureGraceSchema(sql);
+    await ensureHallowSchema(sql);
+    await ensureXmasSchema(sql);
+    await ensureTipAddressSchema(sql);
+    await ensurePourTierSchema(sql);
+    await ensureDonorSchema(sql);
+    await ensureUsernameSchema(sql);
+    await ensureReferralSchema(sql);
+    await ensureDayLockSchema(sql);
+    await ensureMaintenanceSchema(sql);
+    await ensureDryFreezeSchema(sql);
+    await ensureFillBlockSchema(sql);
+    await ensureFarmForgiveSchema(sql);
+    await ensureRefusalSchema(sql);
+    await ensureKeeperAttemptSchema(sql);
+    await ensurePaidPoursOnly(sql);
+  })().catch((err) => {
+    schemaRef.__fountainSchemaOnce__ = undefined;
+    throw err;
+  });
+  return schemaRef.__fountainSchemaOnce__;
 }
 
 async function ensureStreakSchema(sql: Sql): Promise<void> {
@@ -369,19 +591,7 @@ async function ensureLegacySchema(sql: Sql): Promise<void> {
   `);
 }
 
-async function ensurePour500Schema(sql: Sql): Promise<void> {
-  await sql.query(
-    "alter table faucet_drinkers add column if not exists is_pour_500 boolean not null default false",
-  );
-  await sql.query(`
-    create unique index if not exists faucet_drinkers_pour_500_idx
-    on faucet_drinkers (is_pour_500)
-    where is_pour_500
-  `);
-}
-
 async function assignPour500(sql: Sql): Promise<void> {
-  await ensurePour500Schema(sql);
   await sql.query(`
     with ranked as (
       select destination_hash
@@ -395,17 +605,6 @@ async function assignPour500(sql: Sql): Promise<void> {
     from ranked
     where d.destination_hash = ranked.destination_hash
       and not exists (select 1 from faucet_drinkers x where x.is_pour_500 = true)
-  `);
-}
-
-async function ensurePour1000Schema(sql: Sql): Promise<void> {
-  await sql.query(
-    "alter table faucet_drinkers add column if not exists is_pour_1000 boolean not null default false",
-  );
-  await sql.query(`
-    create unique index if not exists faucet_drinkers_pour_1000_idx
-    on faucet_drinkers (is_pour_1000)
-    where is_pour_1000
   `);
 }
 
@@ -672,7 +871,6 @@ async function backfillGraceOnce(sql: Sql): Promise<void> {
 }
 
 async function assignPour1000(sql: Sql): Promise<void> {
-  await ensurePour1000Schema(sql);
   await sql.query(`
     with ranked as (
       select destination_hash
@@ -803,7 +1001,6 @@ async function isFillHashBlocked(
   destHash: string | null,
 ): Promise<boolean> {
   if (!destHash) return false;
-  await ensureFillBlockSchema(sql);
   const row = (
     await sql<{ address_hash: string }>`
       select address_hash from faucet_fill_blocks
@@ -816,13 +1013,20 @@ async function isFillHashBlocked(
 
 const FILL_BLOCKED = "This address cannot fill the spring.";
 
+/**
+ * Unpaid public tip invoices the spring will mint in any ten minutes, across
+ * every connection. Generous for real traffic — a fill is a deliberate act and
+ * almost all of them get paid — and a hard ceiling on how much work an
+ * anonymous caller can push at the keeper's wallet.
+ */
+const PUBLIC_TIP_MINT_CEILING = 40;
+
 async function refuseBlockedFill(
   sql: Sql,
   checkingId: string,
   destHash: string | null,
 ): Promise<boolean> {
   if (!(await isFillHashBlocked(sql, destHash))) return false;
-  await ensureDonorSchema(sql);
   await sql`
     update faucet_deposits
     set paid = true, paid_at = coalesce(paid_at, now()), listed = false
@@ -897,9 +1101,6 @@ async function creditPublicTip(
 }
 
 async function settleOpenPublicTips(sql: Sql): Promise<void> {
-  await sql.query(
-    "alter table faucet_pool add column if not exists tip_settle_at timestamptz",
-  );
   const gotLock = (
     await sql<{ id: number }>`
       update faucet_pool
@@ -910,6 +1111,13 @@ async function settleOpenPublicTips(sql: Sql): Promise<void> {
     `
   )[0];
   if (!gotLock) return;
+  // Unpaid invoices past the settle window are never looked at again; without
+  // this they accumulate in faucet_deposits for the life of the spring.
+  await sql`
+    delete from faucet_deposits
+    where is_public = true and paid = false
+      and created_at < now() - interval '7 days'
+  `;
   const lightning = await import("@/lib/lightning.server");
   const wallet = await lightning.loadWallet();
   if (!wallet) return;
@@ -1233,7 +1441,15 @@ async function releaseDayLock(
   }
 }
 
-/** Take the sats off the pot before Lightning is paid. One row lock, so a burst cannot overspend. */
+/**
+ * Take the sats off the pot before Lightning is paid. One row lock, so a burst
+ * cannot overspend.
+ *
+ * The row is written `pay_state = 'pending'` with the invoice's payment hash
+ * already in place, so a pay call that never returns still leaves something the
+ * reconciler can ask the wallet about. Only a confirmed settlement promotes it
+ * to 'sent'; only a confirmed rejection takes it back out.
+ */
 async function reservePour(
   sql: Sql,
   pour: {
@@ -1244,6 +1460,7 @@ async function reservePour(
     tokenHash: string;
     destHash: string;
     ipHash: string;
+    paymentHash: string;
   },
 ): Promise<
   | { ok: true; claimId: number; balance: number }
@@ -1285,11 +1502,12 @@ async function reservePour(
       await tx<{ id: number }>`
         insert into faucet_claims (
           amount_sats, destination_kind, destination_mask, claim_token_hash,
-          destination_hash, ip_hash, payment_hash, paid, pour_tier
+          destination_hash, ip_hash, payment_hash, paid, pour_tier, pay_state
         )
         values (
           ${pour.amount}, ${"lightning"}, ${pour.mask}, ${pour.tokenHash},
-          ${pour.destHash}, ${pour.ipHash}, ${""}, ${true}, ${pour.tier}
+          ${pour.destHash}, ${pour.ipHash}, ${pour.paymentHash}, ${true},
+          ${pour.tier}, ${"pending"}
         )
         returning id
       `
@@ -1304,11 +1522,20 @@ async function reservePour(
   });
 }
 
+/**
+ * Put a reserved pour back. Only ever called once the wallet has confirmed the
+ * payment did not go out — a timeout is not that confirmation.
+ *
+ * Keyed on `pay_state = 'pending'`, so a pour that settled in the meantime (and
+ * was promoted to 'sent') cannot be refunded out from under itself.
+ */
 async function undoPourReserve(sql: Sql, claimId: number, amount: number): Promise<void> {
   await sql.transaction(async (tx) => {
     const removed = (
       await tx<{ id: number }>`
-        delete from faucet_claims where id = ${claimId} and payment_hash = '' returning id
+        delete from faucet_claims
+        where id = ${claimId} and pay_state = 'pending'
+        returning id
       `
     )[0];
     if (!removed) return;
@@ -1322,6 +1549,272 @@ async function undoPourReserve(sql: Sql, claimId: number, amount: number): Promi
       where id = 1
     `;
   });
+}
+
+/** The wallet settled it. Record the proof and stop reconciling it. */
+async function finalizePour(
+  sql: Sql,
+  claimId: number,
+  preimage: string,
+): Promise<void> {
+  await sql`
+    update faucet_claims
+    set
+      pay_state = 'sent',
+      pay_preimage = ${preimage.slice(0, 160)},
+      pay_checked_at = now()
+    where id = ${claimId} and pay_state = 'pending'
+  `;
+}
+
+/**
+ * Give back the day locks a reversed pour was holding. Derived from the claim
+ * row itself, so the reconciler can undo a pour it never saw placed.
+ */
+async function releaseClaimLocks(
+  sql: Sql,
+  claim: {
+    destination_hash: string | null;
+    ip_hash: string | null;
+    pour_tier: string | null;
+    created_at: Date | string;
+  },
+): Promise<void> {
+  const drinkUtc = utcDateString(
+    claim.created_at instanceof Date ? claim.created_at : new Date(claim.created_at),
+  );
+  if (claim.destination_hash) {
+    await releaseDayLock(sql, "dest", claim.destination_hash, drinkUtc);
+  }
+  if (claim.ip_hash) {
+    await releaseDayLock(sql, "ip", claim.ip_hash, drinkUtc);
+  }
+  if (claim.pour_tier === "jackpot") {
+    await releaseDayLock(sql, "jackpot", "day", drinkUtc);
+  }
+}
+
+/**
+ * Credit a drinker for a pour that only confirmed later.
+ *
+ * The live path credits the drinker inline after a confirmed pay. A pour that
+ * went pending skips that, so nothing has to be unwound if it turns out it
+ * never went — which means a pour confirmed by the reconciler has to be
+ * credited here instead.
+ *
+ * Deliberately narrower than the live path: the streak, the totals and the
+ * grace token, which is what a drinker would notice losing. Badges and invite
+ * credit are left out — hallow and xmas are recomputed from claim history on
+ * the next drink, pour500/pour1000 are assigned by assignPour500/1000 on the
+ * next state read, and invite credit only ever applies to a first drink.
+ */
+async function creditReconciledPour(
+  sql: Sql,
+  row: {
+    amount_sats: number;
+    destination_hash: string | null;
+    destination_mask: string;
+    created_at: Date | string;
+    id: number;
+  },
+): Promise<void> {
+  if (!row.destination_hash) return;
+  const { freeze } = await loadFreeze(sql);
+  // This pour's own claim row is already paid, so its own created_at has to be
+  // kept out of the anchor or applyStreakDrink would read it as "drank today"
+  // and refuse to advance the run.
+  const prior = (
+    await sql<{
+      current_streak: number;
+      last_drink_utc: string | null;
+      grace_token: boolean | null;
+      last_paid_at: Date | string | null;
+    }>`
+      select current_streak, last_drink_utc, grace_token,
+        (select max(c.created_at) from faucet_claims c
+          where c.paid = true
+            and c.destination_hash = faucet_drinkers.destination_hash
+            and c.id <> ${row.id}) as last_paid_at
+      from faucet_drinkers
+      where destination_hash = ${row.destination_hash}
+    `
+  )[0];
+  const hasGrace = Boolean(prior?.grace_token);
+  const anchor = trustedLastDrink(
+    prior?.last_drink_utc ?? null,
+    paidUtc(prior?.last_paid_at),
+    freeze,
+    hasGrace,
+  );
+  const drinkUtc = utcDateString(
+    row.created_at instanceof Date ? row.created_at : new Date(row.created_at),
+  );
+  const rolled = applyStreakDrink(
+    Number(prior?.current_streak ?? 0),
+    anchor,
+    hasGrace,
+    new Date(row.created_at),
+    freeze,
+  );
+  await sql`
+    insert into faucet_drinkers (
+      destination_hash, destination_mask, total_sats, drink_count,
+      current_streak, last_drink_utc, grace_token
+    )
+    values (
+      ${row.destination_hash}, ${row.destination_mask}, ${Number(row.amount_sats)},
+      ${1}, ${rolled.streak}, ${drinkUtc}, ${rolled.graceToken}
+    )
+    on conflict (destination_hash) do update set
+      destination_mask = excluded.destination_mask,
+      total_sats = faucet_drinkers.total_sats + excluded.total_sats,
+      drink_count = faucet_drinkers.drink_count + 1,
+      current_streak = excluded.current_streak,
+      last_drink_utc = excluded.last_drink_utc,
+      grace_token = excluded.grace_token,
+      updated_at = now()
+  `;
+}
+
+/** A pour younger than this has not had a fair chance to settle yet. */
+const RECONCILE_GRACE_MS = 45_000;
+/** Past this, a pour the wallet still will not answer about wants a human. */
+const RECONCILE_STALE_MS = 60 * 60_000;
+
+/**
+ * Settle or reverse pours whose outcome was never confirmed.
+ *
+ * For each pending claim, ask the wallet about it by payment hash:
+ *   sent    -> promote to 'sent', keep the sats spent, keep the day locks
+ *   failed  -> refund the pot, delete the claim, release the day locks
+ *   unknown -> leave it exactly as it is and ask again next pass
+ *
+ * "unknown" must never be read as failure. Holding a pour costs the drinker a
+ * wait; refunding one that actually settled costs the keeper the wallet.
+ */
+export async function reconcilePendingPours(
+  sql: Sql,
+  limit = 8,
+): Promise<{ checked: number; sent: number; reversed: number; stuck: number }> {
+  const out = { checked: 0, sent: 0, reversed: 0, stuck: 0 };
+  const lightning = await import("@/lib/lightning.server");
+  const wallet = await lightning.loadWallet();
+  if (!wallet) return out;
+  const rows = await sql<{
+    id: number;
+    amount_sats: number;
+    payment_hash: string | null;
+    destination_hash: string | null;
+    destination_mask: string;
+    ip_hash: string | null;
+    pour_tier: string | null;
+    created_at: Date | string;
+  }>`
+    select id, amount_sats, payment_hash, destination_hash, destination_mask,
+           ip_hash, pour_tier, created_at
+    from faucet_claims
+    where pay_state = 'pending'
+      and created_at < ${new Date(Date.now() - RECONCILE_GRACE_MS)}
+    order by created_at asc
+    limit ${limit}
+  `;
+  for (const row of rows) {
+    const hash = (row.payment_hash ?? "").trim().toLowerCase();
+    const ageMs = Date.now() - new Date(row.created_at).getTime();
+    if (!/^[0-9a-f]{64}$/.test(hash)) {
+      // Should not happen: claimSats refuses to pay an invoice whose hash will
+      // not decode. Left alone rather than guessed at.
+      out.stuck += 1;
+      console.warn(`[pour] claim ${row.id} is pending with no payment hash`);
+      continue;
+    }
+    let state: Awaited<ReturnType<typeof lightning.lookupOutgoing>>;
+    try {
+      state = await lightning.lookupOutgoing(wallet.blob, hash);
+    } catch {
+      out.stuck += 1;
+      continue;
+    }
+    out.checked += 1;
+    await sql`
+      update faucet_claims set pay_checked_at = now() where id = ${row.id}
+    `;
+    if (state.state === "sent") {
+      await finalizePour(sql, row.id, state.preimage ?? "settled");
+      try {
+        await creditReconciledPour(sql, row);
+      } catch (err) {
+        // The pour is paid and recorded; the board can catch up later.
+        console.warn(`[pour] claim ${row.id} settled but not credited:`, err);
+      }
+      out.sent += 1;
+      continue;
+    }
+    if (state.state === "failed") {
+      await undoPourReserve(sql, row.id, Number(row.amount_sats));
+      await releaseClaimLocks(sql, row);
+      out.reversed += 1;
+      continue;
+    }
+    out.stuck += 1;
+    if (ageMs > RECONCILE_STALE_MS) {
+      console.warn(
+        `[pour] claim ${row.id} unresolved after ${Math.round(ageMs / 60_000)}m — ` +
+          `wallet will not say whether ${row.amount_sats} sats went out`,
+      );
+    }
+  }
+  if (out.sent || out.reversed) await syncSpringFromPool(sql);
+  return out;
+}
+
+/**
+ * Everything the scheduled run does.
+ *
+ * Open public tips used to be settled from readPool, which meant a page view
+ * could trigger wallet calls. The payer's own polling of checkPublicTip is
+ * still the usual way a fill gets credited; this is the backstop for a payer
+ * who closed the tab.
+ */
+export async function runScheduledUpkeep(sql: Sql): Promise<{
+  checked: number;
+  sent: number;
+  reversed: number;
+  stuck: number;
+}> {
+  const pours = await reconcilePendingPours(sql, 25);
+  try {
+    await settleOpenPublicTips(sql);
+  } catch (err) {
+    console.warn("[upkeep] open tips not settled this pass:", err);
+  }
+  return pours;
+}
+
+/**
+ * Opportunistic reconcile, gated to one pass every 20 seconds across all
+ * instances — the same idiom as settleOpenPublicTips. The scheduled
+ * /api/reconcile run is the real mechanism; this is the safety net for a
+ * deployment with no cron configured. Kept small so it never slows a pour by
+ * more than a lookup or two.
+ */
+async function reconcileTick(sql: Sql, limit = 2): Promise<void> {
+  try {
+    const gotLock = (
+      await sql<{ id: number }>`
+        update faucet_pool
+        set pour_reconcile_at = now()
+        where id = 1
+          and (pour_reconcile_at is null
+               or pour_reconcile_at < now() - interval '20 seconds')
+        returning id
+      `
+    )[0];
+    if (!gotLock) return;
+    await reconcilePendingPours(sql, limit);
+  } catch {
+    /* the next pass picks it up */
+  }
 }
 
 async function ensureMaintenanceSchema(sql: Sql): Promise<void> {
@@ -1350,7 +1843,6 @@ async function ensureDryFreezeSchema(sql: Sql): Promise<void> {
 
 /** Empty or wallet-low days freeze streaks for everyone, visit or not. */
 async function syncSpringFromPool(sql: Sql): Promise<void> {
-  await ensureDryFreezeSchema(sql);
   const row = (
     await sql<{
       balance_sats: number;
@@ -1433,8 +1925,7 @@ function pushFreezeRange(
 async function loadFreeze(
   sql: Sql,
 ): Promise<{ maintenance: boolean; freeze: StreakFreeze }> {
-  await ensureMaintenanceSchema(sql);
-  await ensureDryFreezeSchema(sql);
+  await ensureSchemaOnce(sql);
   const row = (
     await sql<{
       maintenance: boolean;
@@ -1594,24 +2085,13 @@ async function readBoards(
 
 async function readPool(): Promise<FaucetState> {
   const sql = await getSql();
-  const lightning = await import("@/lib/lightning.server");
-  await lightning.ensureLightningSchema(sql);
-  await ensureStreakSchema(sql);
-  await ensureLegacySchema(sql);
-  await assignPour500(sql);
-  await assignPour1000(sql);
-  await ensureGraceSchema(sql);
-  await ensureHallowSchema(sql);
-  await ensureXmasSchema(sql);
-  await ensureTipAddressSchema(sql);
-  await ensurePourTierSchema(sql);
-  await ensureDonorSchema(sql);
-  await settleOpenPublicTips(sql);
-  await syncDonorsFromFills(sql);
-  await ensureUsernameSchema(sql);
-  await ensureReferralSchema(sql);
-  await ensurePaidPoursOnly(sql);
-  await ensureMaintenanceSchema(sql);
+  await ensureSchemaOnce(sql);
+  // assignPour500/1000, syncDonorsFromFills and settleOpenPublicTips used to
+  // run here, which meant every page load and every ten-second poll replayed
+  // them. They belong on the write paths that can actually change their answer:
+  // the milestone badges are assigned after a pour lands, the donor board is
+  // rebuilt when a fill is credited, and open tips are settled by the payer's
+  // own polling and by the scheduled /api/reconcile run.
   await syncSpringFromPool(sql);
 
   const pools = await sql<PoolRow>`
@@ -1742,9 +2222,7 @@ const EMPTY_POT: PublicPot = {
 export async function readPublicPot(): Promise<PublicPot> {
   try {
     const sql = await getSql();
-    const lightning = await import("@/lib/lightning.server");
-    await lightning.ensureLightningSchema(sql);
-    await ensureMaintenanceSchema(sql);
+    await ensureSchemaOnce(sql);
     const pools = await sql<{
       balance_sats: number;
       wallet_kind: string | null;
@@ -1771,7 +2249,7 @@ export async function readPublicPot(): Promise<PublicPot> {
     const paid = await sql<{ n: number }>`
       select count(*)::int as n from faucet_claims where paid = true
     `;
-    await ensurePourTierSchema(sql);
+    await ensureSchemaOnce(sql);
     const dayPaid = await todayPaidSats(sql);
     return {
       balance,
@@ -1818,15 +2296,7 @@ export const lookupDrinker = createServerFn({ method: "POST" })
     };
     if (!isClaimableLightning(data.destination)) return empty;
     const sql = await getSql();
-    await ensureStreakSchema(sql);
-    await ensureLegacySchema(sql);
-    await ensurePour500Schema(sql);
-    await ensurePour1000Schema(sql);
-    await ensureGraceSchema(sql);
-    await ensureHallowSchema(sql);
-    await ensureXmasSchema(sql);
-    await ensureUsernameSchema(sql);
-    await ensureReferralSchema(sql);
+    await ensureSchemaOnce(sql);
     const lightning = await import("@/lib/lightning.server");
     const destNorm = data.destination.trim().toLowerCase();
     const destHash = await lightning.sha256Hex(`dest:${destNorm}`);
@@ -1914,7 +2384,6 @@ type RefusalReason =
 /** Count one refusal. Never throws: a counter must not cost anyone a pour. */
 async function noteRefusal(sql: Sql, reason: RefusalReason): Promise<void> {
   try {
-    await ensureRefusalSchema(sql);
     await sql`
       insert into faucet_refusals (day, reason, n)
       values (${utcDateString()}::date, ${reason}, 1)
@@ -1991,7 +2460,6 @@ async function farmMark(
   // a farmer's patience, short enough to forgive a recycled carrier-NAT line.
   // A keeper's forgiveness mark moves that horizon forward for one line.
   const since = new Date(Date.now() - FARM_WINDOW_MS);
-  await ensureFarmForgiveSchema(sql);
   const row = (
     await sql<{ n: number }>`
       select count(distinct destination_hash)::int as n
@@ -2033,7 +2501,7 @@ export const createChallenge = createServerFn({ method: "POST" })
         };
       }
       const lightning = await import("@/lib/lightning.server");
-      await lightning.ensureLightningSchema(sql);
+      await ensureSchemaOnce(sql);
       const ip = await clientIp();
       const ipHash = await lightning.sha256Hex(`ip:${ip}`);
       let difficulty = POW_DIFFICULTY;
@@ -2112,18 +2580,7 @@ export const claimSats = createServerFn({ method: "POST" })
     }
     const sql = await getSql();
     const lightning = await import("@/lib/lightning.server");
-    await lightning.ensureLightningSchema(sql);
-    await ensureStreakSchema(sql);
-    await ensureLegacySchema(sql);
-    await ensurePour500Schema(sql);
-    await ensurePour1000Schema(sql);
-    await ensureGraceSchema(sql);
-    await ensureHallowSchema(sql);
-    await ensureXmasSchema(sql);
-    await ensurePourTierSchema(sql);
-    await ensureUsernameSchema(sql);
-    await ensureReferralSchema(sql);
-    await ensureDayLockSchema(sql);
+    await ensureSchemaOnce(sql);
     const { maintenance, freeze } = await loadFreeze(sql);
     if (maintenance) {
       return {
@@ -2163,6 +2620,9 @@ export const claimSats = createServerFn({ method: "POST" })
     if (Date.now() - new Date(challenge.created_at).getTime() > POW_TTL_MS) {
       return { ok: false, error: "The puzzle expired. Try the pour again." };
     }
+    // Settle anything left pending by an earlier pour before this one reads the
+    // pot, so a held reservation that actually failed is back in the basin.
+    await reconcileTick(sql);
     const destNorm = data.destination.trim().toLowerCase();
     const destHash = await lightning.sha256Hex(`dest:${destNorm}`);
     const ip = await clientIp();
@@ -2407,6 +2867,19 @@ export const claimSats = createServerFn({ method: "POST" })
         error: lightning.invoiceFailureMessage(err),
       };
     }
+    // Without a payment hash there is no way to ask the wallet what became of
+    // this pour, so there is no safe way to pay it.
+    const invoiceHash = lightning.invoicePaymentHash(bolt11);
+    if (!invoiceHash) {
+      await releaseDayLock(sql, "dest", destHash, drinkUtc);
+      await releaseDayLock(sql, "ip", ipHash, drinkUtc);
+      if (holdsJackpot) await releaseDayLock(sql, "jackpot", "day", drinkUtc);
+      return {
+        ok: false,
+        error:
+          "That wallet's invoice could not be read. The address was not rejected. Try again.",
+      };
+    }
     const reserved = await reservePour(sql, {
       amount,
       tier,
@@ -2415,6 +2888,7 @@ export const claimSats = createServerFn({ method: "POST" })
       tokenHash,
       destHash,
       ipHash,
+      paymentHash: invoiceHash,
     });
     if (!reserved.ok) {
       await releaseDayLock(sql, "dest", destHash, drinkUtc);
@@ -2450,10 +2924,34 @@ export const claimSats = createServerFn({ method: "POST" })
         freeze,
       );
     }
-    let paymentHash: string;
+    let preimage: string;
     try {
-      paymentHash = await lightning.payBolt11(wallet.blob, bolt11);
+      preimage = await lightning.payBolt11(wallet.blob, bolt11);
     } catch (err) {
+      // A timeout, a dropped relay, or a wallet that answered without a
+      // preimage says nothing about whether the sats left. Refunding the pot
+      // and releasing the day locks on that guess is what let a hold invoice
+      // drain the wallet: settle after the timeout, claim again, repeat.
+      //
+      // So only a confirmed pre-flight rejection is reversed here. Anything
+      // else keeps its sats spent and its locks held until the reconciler has
+      // asked the wallet about the payment hash. The name check is a fallback
+      // for the case where HMR leaves two copies of the module around and
+      // instanceof stops holding.
+      const unresolved =
+        err instanceof lightning.PayUnknown ||
+        (err instanceof Error && err.name === "PayUnknown");
+      if (unresolved) {
+        // Nothing is credited to the drinker until the wallet confirms, so
+        // there is nothing to unwind if it turns out the pour never went.
+        return {
+          ok: false,
+          pending: true,
+          error:
+            "The spring sent the pour but your wallet has not confirmed it yet. " +
+            "Check the wallet in a minute — if it never arrives the sats go back in the pot.",
+        };
+      }
       await undoPourReserve(sql, reserved.claimId, amount);
       await releaseDayLock(sql, "dest", destHash, drinkUtc);
       await releaseDayLock(sql, "ip", ipHash, drinkUtc);
@@ -2463,11 +2961,7 @@ export const claimSats = createServerFn({ method: "POST" })
         error: lightning.payFailureMessage(err),
       };
     }
-    await sql`
-      update faucet_claims
-      set payment_hash = ${paymentHash.slice(0, 128)}
-      where id = ${reserved.claimId}
-    `;
+    await finalizePour(sql, reserved.claimId, preimage);
     await syncSpringFromPool(sql);
     const remaining = reserved.balance;
     const today = drinkUtc;
@@ -2620,9 +3114,9 @@ export const claimSats = createServerFn({ method: "POST" })
   });
 
 export const getKeeperWatch = createServerFn({ method: "POST" })
-  .validator(z.object({ keeperPhrase: z.string().min(1).max(80) }))
+  .validator(z.object({ ...KEEPER_CREDENTIAL }))
   .handler(async ({ data }): Promise<KeeperWatch | { ok: false; error: string }> => {
-    const keeperCheck = await keeperMatches(data.keeperPhrase);
+    const keeperCheck = await keeperGate(data);
     if (!keeperCheck.ok) {
       return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
     }
@@ -2631,9 +3125,7 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
     const since = new Date(dayStart.getTime() - 13 * 86_400_000);
     // The gate's own horizon, so the watch shows the number it decided on.
     const farmSince = new Date(Date.now() - FARM_WINDOW_MS);
-    await ensureFarmForgiveSchema(sql);
-    await ensureRefusalSchema(sql);
-    const today = utcDateString();
+      const today = utcDateString();
 
     const daily = await sql<{
       day: string;
@@ -2855,17 +3347,22 @@ export const verifyKeeper = createServerFn({ method: "POST" })
     async ({
       data,
     }): Promise<
-      | { ok: true }
+      | { ok: true; token: string; expiresAt: string }
       | { ok: false; error: string; retryAfterMs?: number }
     > => {
       try {
         const keeperCheck = await keeperMatches(data.phrase);
-        if (keeperCheck.ok) return { ok: true };
-        return {
-          ok: false,
-          error: keeperCheck.error ?? "Not the keeper.",
-          retryAfterMs: keeperCheck.retryAfterMs,
-        };
+        if (!keeperCheck.ok) {
+          return {
+            ok: false,
+            error: keeperCheck.error ?? "Not the keeper.",
+            retryAfterMs: keeperCheck.retryAfterMs,
+          };
+        }
+        // This is the one place the phrase is needed. Everything after it runs
+        // on the session token.
+        const session = await mintKeeperSession(await getSql());
+        return { ok: true, token: session.token, expiresAt: session.expiresAt };
       } catch (err) {
         console.error("[keeper]", err);
         return { ok: false, error: "Not the keeper." };
@@ -2873,6 +3370,26 @@ export const verifyKeeper = createServerFn({ method: "POST" })
     },
   );
 
+/** Give up a session token. Locking the door should not leave it usable. */
+export const closeKeeperDoor = createServerFn({ method: "POST" })
+  .validator(z.object({ keeperToken: z.string().min(16).max(400) }))
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    try {
+      await endKeeperSession(await getSql(), data.keeperToken.trim());
+    } catch {
+      /* the token expires on its own soon enough */
+    }
+    return { ok: true };
+  });
+
+/**
+ * Replace the keeper phrase.
+ *
+ * Takes the current phrase, never a session token: a token lifted off a machine
+ * must not be enough to lock the real keeper out of their own spring. Every
+ * other session is dropped afterwards, so a stolen token dies with the
+ * rotation, and the caller gets a fresh one.
+ */
 export const rotateKeeper = createServerFn({ method: "POST" })
   .validator(
     z.object({
@@ -2883,7 +3400,9 @@ export const rotateKeeper = createServerFn({ method: "POST" })
   .handler(
     async ({
       data,
-    }): Promise<{ ok: true } | { ok: false; error: string }> => {
+    }): Promise<
+      { ok: true; token: string; expiresAt: string } | { ok: false; error: string }
+    > => {
       const keeperCheck = await keeperMatches(data.keeperPhrase);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
@@ -2898,20 +3417,17 @@ export const rotateKeeper = createServerFn({ method: "POST" })
         };
       }
       const sql = await getSql();
-      const nextHash = await hashKeeper(data.nextPhrase);
-      await sql`
-        update faucet_pool
-        set keeper_hash = ${nextHash}
-        where id = 1
-      `;
-      return { ok: true };
+      await storeKeeperScrypt(sql, data.nextPhrase);
+      await sql`delete from faucet_keeper_sessions`;
+      const session = await mintKeeperSession(sql);
+      return { ok: true, token: session.token, expiresAt: session.expiresAt };
     },
   );
 
 export const setMaintenance = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      keeperPhrase: z.string().min(1).max(80),
+      ...KEEPER_CREDENTIAL,
       on: z.boolean(),
     }),
   )
@@ -2919,12 +3435,12 @@ export const setMaintenance = createServerFn({ method: "POST" })
     async ({
       data,
     }): Promise<{ ok: true; maintenance: boolean } | { ok: false; error: string }> => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
       const sql = await getSql();
-      await ensureMaintenanceSchema(sql);
+      await ensureSchemaOnce(sql);
       const today = utcDateString();
       const row = (
         await sql<{
@@ -2985,7 +3501,7 @@ export const setMaintenance = createServerFn({ method: "POST" })
 export const forgiveFarmLine = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      keeperPhrase: z.string().min(1).max(80),
+      ...KEEPER_CREDENTIAL,
       tag: z
         .string()
         .trim()
@@ -2998,13 +3514,12 @@ export const forgiveFarmLine = createServerFn({ method: "POST" })
     async ({
       data,
     }): Promise<{ ok: true; forgivenAt: string } | { ok: false; error: string }> => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
       const sql = await getSql();
-      await ensureFarmForgiveSchema(sql);
-      const tag = data.tag.toLowerCase();
+          const tag = data.tag.toLowerCase();
       const matches = await sql<{ ip_hash: string }>`
         select distinct ip_hash
         from faucet_claims
@@ -3043,18 +3558,17 @@ export const forgiveFarmLine = createServerFn({ method: "POST" })
   );
 
 export const listFillBlocks = createServerFn({ method: "POST" })
-  .validator(z.object({ keeperPhrase: z.string().min(1).max(80) }))
+  .validator(z.object({ ...KEEPER_CREDENTIAL }))
   .handler(
     async ({
       data,
     }): Promise<{ ok: true; addresses: string[] } | { ok: false; error: string }> => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
       const sql = await getSql();
-      await ensureFillBlockSchema(sql);
-      const rows = await sql<{ address_norm: string }>`
+          const rows = await sql<{ address_norm: string }>`
         select address_norm from faucet_fill_blocks
         order by created_at desc
         limit 200
@@ -3066,7 +3580,7 @@ export const listFillBlocks = createServerFn({ method: "POST" })
 export const blockFillAddress = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      keeperPhrase: z.string().min(1).max(80),
+      ...KEEPER_CREDENTIAL,
       address: z.string().trim().min(5).max(200),
     }),
   )
@@ -3074,7 +3588,7 @@ export const blockFillAddress = createServerFn({ method: "POST" })
     async ({
       data,
     }): Promise<{ ok: true } | { ok: false; error: string }> => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
@@ -3083,8 +3597,7 @@ export const blockFillAddress = createServerFn({ method: "POST" })
         return { ok: false, error: "Use a Lightning address like you@wallet.com." };
       }
       const sql = await getSql();
-      await ensureFillBlockSchema(sql);
-      const count = (
+          const count = (
         await sql<{ n: number }>`
           select count(*)::int as n from faucet_fill_blocks
         `
@@ -3106,7 +3619,7 @@ export const blockFillAddress = createServerFn({ method: "POST" })
 export const unblockFillAddress = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      keeperPhrase: z.string().min(1).max(80),
+      ...KEEPER_CREDENTIAL,
       address: z.string().trim().min(5).max(200),
     }),
   )
@@ -3114,15 +3627,14 @@ export const unblockFillAddress = createServerFn({ method: "POST" })
     async ({
       data,
     }): Promise<{ ok: true } | { ok: false; error: string }> => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
       const address = normFillAddress(data.address);
       if (!address) return { ok: false, error: "Use a Lightning address like you@wallet.com." };
       const sql = await getSql();
-      await ensureFillBlockSchema(sql);
-      await sql`
+          await sql`
         delete from faucet_fill_blocks where address_norm = ${address}
       `;
       return { ok: true };
@@ -3132,7 +3644,7 @@ export const unblockFillAddress = createServerFn({ method: "POST" })
 export const hideBasinDonor = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      keeperPhrase: z.string().min(1).max(80),
+      ...KEEPER_CREDENTIAL,
       mask: z.string().min(3).max(80),
     }),
   )
@@ -3140,13 +3652,12 @@ export const hideBasinDonor = createServerFn({ method: "POST" })
     async ({
       data,
     }): Promise<{ ok: true } | { ok: false; error: string }> => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
       const sql = await getSql();
-      await ensureDonorSchema(sql);
-      await sql`
+          await sql`
         update faucet_donors
         set listed = false
         where destination_mask = ${data.mask}
@@ -3233,7 +3744,7 @@ async function todayPourProgress(
 export const getWalletStatus = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      keeperPhrase: z.string().min(1).max(80),
+      ...KEEPER_CREDENTIAL,
       refresh: z.boolean().optional(),
     }),
   )
@@ -3241,7 +3752,7 @@ export const getWalletStatus = createServerFn({ method: "POST" })
     async ({
       data,
     }): Promise<WalletStatus | { ok: false; error: string }> => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
@@ -3301,7 +3812,7 @@ export const getWalletStatus = createServerFn({ method: "POST" })
 export const connectWallet = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      keeperPhrase: z.string().min(1).max(80),
+      ...KEEPER_CREDENTIAL,
       kind: z.enum(["nwc", "lnbits"]),
       nwcUrl: z.string().max(2000).optional(),
       lnbitsUrl: z.string().max(300).optional(),
@@ -3312,7 +3823,7 @@ export const connectWallet = createServerFn({ method: "POST" })
     async ({
       data,
     }): Promise<WalletStatus | { ok: false; error: string }> => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
@@ -3347,12 +3858,12 @@ export const connectWallet = createServerFn({ method: "POST" })
   );
 
 export const disconnectWallet = createServerFn({ method: "POST" })
-  .validator(z.object({ keeperPhrase: z.string().min(1).max(80) }))
+  .validator(z.object({ ...KEEPER_CREDENTIAL }))
   .handler(
     async ({
       data,
     }): Promise<{ ok: true } | { ok: false; error: string }> => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
@@ -3364,7 +3875,7 @@ export const disconnectWallet = createServerFn({ method: "POST" })
 export const createDeposit = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      keeperPhrase: z.string().min(1).max(80),
+      ...KEEPER_CREDENTIAL,
       amountSats: z.number().int().min(MIN_FUND_SATS).max(MAX_FUND_SATS),
     }),
   )
@@ -3374,7 +3885,7 @@ export const createDeposit = createServerFn({ method: "POST" })
     }): Promise<
       { ok: true; deposit: DepositInvoice } | { ok: false; error: string }
     > => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
@@ -3417,7 +3928,7 @@ export const createDeposit = createServerFn({ method: "POST" })
 export const checkDeposit = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      keeperPhrase: z.string().min(1).max(80),
+      ...KEEPER_CREDENTIAL,
       checkingId: z.string().min(8).max(300),
     }),
   )
@@ -3429,7 +3940,7 @@ export const checkDeposit = createServerFn({ method: "POST" })
       | { ok: true; paid: true; amount: number; balance: number }
       | { ok: false; error: string }
     > => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
@@ -3529,14 +4040,13 @@ export const createPublicTip = createServerFn({ method: "POST" })
         };
       }
       const lightning = await import("@/lib/lightning.server");
-      await lightning.ensureLightningSchema(await getSql());
+      await ensureSchemaOnce(await getSql());
       const wallet = await lightning.loadWallet();
       if (!wallet) {
         return { ok: false, error: "The spring is sealed. Tips are closed for now." };
       }
       const sql = await getSql();
-      await ensureDonorSchema(sql);
-      const { maintenance } = await loadFreeze(sql);
+          const { maintenance } = await loadFreeze(sql);
       if (maintenance) {
         return {
           ok: false,
@@ -3594,6 +4104,24 @@ export const createPublicTip = createServerFn({ method: "POST" })
       if (Number(hourly[0]?.n ?? 0) >= 6) {
         return { ok: false, error: "Slow down a moment, then try again." };
       }
+      // Every tip invoice is minted on the keeper's own wallet, so an
+      // unauthenticated caller can drive load straight at the NWC relay or the
+      // LNbits instance. The per-connection cap above is the usual brake, but
+      // it is keyed on an IP hash and so lifts with rotated addresses: this is
+      // the bound that does not. Unpaid invoices only — a spring being filled
+      // for real is never the problem.
+      const minting = await sql<{ n: number }>`
+        select count(*)::int as n from faucet_deposits
+        where is_public = true and paid = false
+          and created_at > now() - interval '10 minutes'
+      `;
+      if (Number(minting[0]?.n ?? 0) >= PUBLIC_TIP_MINT_CEILING) {
+        return {
+          ok: false,
+          error: "The spring is handing out too many fill invoices at once. Try again shortly.",
+          retryAfterMs: 60_000,
+        };
+      }
       try {
         const invoice = await lightning.makeDepositInvoice(
           wallet.blob,
@@ -3637,8 +4165,7 @@ export const checkPublicTip = createServerFn({ method: "POST" })
       const wallet = await lightning.loadWallet();
       if (!wallet) return { ok: false, error: "The spring is sealed." };
       const sql = await getSql();
-      await ensureDonorSchema(sql);
-      const row = (
+          const row = (
         await sql<{
           amount_sats: number;
           paid: boolean;
@@ -3708,7 +4235,7 @@ export const checkPublicTip = createServerFn({ method: "POST" })
 export const commitFromWallet = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      keeperPhrase: z.string().min(1).max(80),
+      ...KEEPER_CREDENTIAL,
       amountSats: z.number().int().min(MIN_FUND_SATS).max(MAX_FUND_SATS),
     }),
   )
@@ -3718,7 +4245,7 @@ export const commitFromWallet = createServerFn({ method: "POST" })
     }): Promise<
       { ok: true; amount: number; balance: number } | { ok: false; error: string }
     > => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
@@ -3772,7 +4299,7 @@ export const commitFromWallet = createServerFn({ method: "POST" })
 export const setTipAddress = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      keeperPhrase: z.string().min(1).max(80),
+      ...KEEPER_CREDENTIAL,
       address: z.string().max(200),
     }),
   )
@@ -3782,7 +4309,7 @@ export const setTipAddress = createServerFn({ method: "POST" })
     }): Promise<
       { ok: true; address: string | null } | { ok: false; error: string }
     > => {
-      const keeperCheck = await keeperMatches(data.keeperPhrase);
+      const keeperCheck = await keeperGate(data);
       if (!keeperCheck.ok) {
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
@@ -3795,7 +4322,7 @@ export const setTipAddress = createServerFn({ method: "POST" })
         };
       }
       const sql = await getSql();
-      await ensureTipAddressSchema(sql);
+      await ensureSchemaOnce(sql);
       await sql`
         update faucet_pool
         set tip_ln_address = ${address}
@@ -3810,7 +4337,7 @@ export const getTipQr = createServerFn({ method: "GET" }).handler(
     { ok: true; address: string; qrDataUrl: string } | { ok: false }
   > => {
     const sql = await getSql();
-    await ensureTipAddressSchema(sql);
+    await ensureSchemaOnce(sql);
     const rows = await sql<{ tip_ln_address: string | null }>`
       select tip_ln_address from faucet_pool where id = 1
     `;
