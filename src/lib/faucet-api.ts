@@ -1792,11 +1792,14 @@ export async function runScheduledUpkeep(sql: Sql): Promise<{
 }
 
 /**
- * Opportunistic reconcile, gated to one pass every 20 seconds across all
- * instances — the same idiom as settleOpenPublicTips. The scheduled
- * /api/reconcile run is the real mechanism; this is the safety net for a
- * deployment with no cron configured. Kept small so it never slows a pour by
- * more than a lookup or two.
+ * Opportunistic upkeep, gated to one pass every 20 seconds across all
+ * instances. Runs from claimSats, so it rides along with real traffic.
+ *
+ * This is the main mechanism, not a fallback. The scheduled /api/reconcile run
+ * is only a floor for a spring with no traffic at all, and on a Vercel Hobby
+ * plan it can only fire once a day — so a pending pour must not be left
+ * waiting for it. Kept small so it never slows a pour by more than a lookup
+ * or two.
  */
 async function reconcileTick(sql: Sql, limit = 2): Promise<void> {
   try {
@@ -1812,6 +1815,15 @@ async function reconcileTick(sql: Sql, limit = 2): Promise<void> {
     )[0];
     if (!gotLock) return;
     await reconcilePendingPours(sql, limit);
+    // Also the backstop for a fill whose payer closed the tab before
+    // checkPublicTip could credit it. This used to ride on readPool, which is
+    // what made a page view trigger wallet calls; a pour is the right place
+    // for it, and it is already behind the 20-second gate.
+    try {
+      await settleOpenPublicTips(sql);
+    } catch {
+      /* next pass */
+    }
   } catch {
     /* the next pass picks it up */
   }

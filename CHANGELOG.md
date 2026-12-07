@@ -44,9 +44,11 @@ Two things to set after deploying:
 
 - `CRON_SECRET` in the host environment, which guards `/api/reconcile`. Unset or
   under 16 characters means that route answers 404 to everyone and only the
-  in-request fallback reconciles. On Vercel the every-minute cron in
-  `vercel.json` needs a plan with sub-daily granularity; on Hobby the fallback
-  does the work.
+  in-request fallback reconciles. The cron in `vercel.json` is daily
+  (`17 3 * * *`) because a Vercel Hobby plan rejects a sub-daily expression at
+  build time rather than ignoring it. The daily run is only a floor: the
+  opportunistic pass in `claimSats` is what actually keeps pours and open tips
+  moving.
 - Nothing for the keeper hash. The first successful unlock after deploying
   re-wraps it under scrypt in place, which is the only moment the phrase is
   available. The keeper is asked for the phrase once, because the session
@@ -171,9 +173,10 @@ or the basin. Migrations `0029`-`0031`.
 ### Added
 - `src/routes/api/reconcile.ts`, guarded by `CRON_SECRET` with a timing-safe
   compare and answering 404 to anything else. Runs `runScheduledUpkeep`:
-  pending pours, then open public tips. `reconcileTick` is the in-request
-  fallback, gated to one pass every 20 s across instances and two lookups, so a
-  deployment with no cron still reconciles.
+  pending pours, then open public tips. `reconcileTick` does the same from
+  `claimSats`, gated to one pass every 20 s across instances and two lookups.
+  That pass is the main mechanism, not a fallback — the scheduled run is daily
+  on a Hobby plan, which is far too slow to leave a pending pour waiting on.
 - `creditReconciledPour`. The live path credits the drinker inline after a
   confirmed pay, so a pour that went pending and then confirmed would otherwise
   have cost the drinker their streak day and their sats total. Narrower than the
