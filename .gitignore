@@ -26,9 +26,3 @@ artifacts
 *.zip
 .claude/settings.local.json
 
-# Grok builder files
-.grok/
-public/__grok/
-AGENTS.md
-AGENTS.project.md
-.project_id
