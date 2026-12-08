@@ -43,6 +43,25 @@ export const ms: Dict = {
   "claim.boardPlaceholder": "dipaparkan di papan",
   "claim.streak": "Rentetan hari {n} · teguk +{sip}% · jackpot +{boost}%",
   "claim.streakWaiting": "Tiada rentetan · minum hari ini untuk memulakannya",
+  "nav.wallet": "Dapatkan dompet",
+  "wallet.updated": "8 Disember 2026",
+  "wallet.lead":
+    "Air pancut ini membayar melalui Lightning, jadi ia perlukan alamat Lightning untuk menuang. Ia kelihatan seperti e-mel: anda@dompet.com. Jika anda belum ada satu, ini mengambil masa kira-kira dua minit.",
+  "wallet.install.title": "1. Pasang aplikasi dompet",
+  "wallet.install.body":
+    "Phoenix, Wallet of Satoshi, Blink dan Alby semuanya berfungsi dan semuanya memberi anda alamat Lightning. Mana-mana satu sudah cukup untuk minum di sini. Pasang satu pada telefon anda.",
+  "wallet.copy.title": "2. Salin alamat Lightning anda",
+  "wallet.copy.body":
+    "Buka aplikasi dan cari Receive. Dalam Phoenix: Receive, kemudian Lightning address. Salin baris yang kelihatan seperti anda@phoenixwallet.me.",
+  "wallet.paste.title": "3. Tampal dan minum",
+  "wallet.paste.body":
+    "Kembali ke air pancut, tampal di kotak alamat dan tekan Minum. Sats sampai dalam beberapa saat. Satu minuman bagi setiap alamat setiap hari UTC.",
+  "wallet.onchain.title": "Alamat bc1 tidak berfungsi",
+  "wallet.onchain.body":
+    "Itu ialah alamat Bitcoin on-chain, dan mata air ini hanya membayar Lightning. Rentetan panjang yang bermula dengan lnbc ialah invois, bukan alamat — itu pun tidak berfungsi. Yang anda mahu ialah yang pendek, yang ada tanda @.",
+  "wallet.after.title": "Apabila anda ada lebih daripada duit kecil",
+  "wallet.after.body":
+    "Dompet telefon adalah untuk berbelanja. Ia sentiasa dalam talian, dan telefon boleh hilang atau dicuri. Simpan di situ apa yang anda tidak akan sesali, dan tidak lebih.",
   "claim.noWallet": "Belum ada alamat Lightning?",
   "claim.getWallet": "Dapatkan dompet",
   "claim.graceReady": "Hari tangguh sedia — satu kali tertinggal tidak akan menghapuskan anda.",
