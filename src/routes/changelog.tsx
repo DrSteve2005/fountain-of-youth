@@ -10,11 +10,55 @@ export const Route = createFileRoute("/changelog")({
 
 function ChangelogPage() {
   return (
-    <LegalPage kicker="the spring" title="Changelog" updated="7 December 2026">
+    <LegalPage kicker="the spring" title="Changelog" updated="8 December 2026">
       <p>
         What changed in public. No commit noise. The fountain is still a
         fountain.
       </p>
+
+      <LegalSection title="1.7.4 — 8 December 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            Same pours, same bands, same odds, same jackpot, same limits, same
+            streaks, same badges. Nothing about what you receive has changed.
+          </li>
+          <li>
+            Sending sats over Lightning costs a small routing fee, and the
+            spring pays it on top of every pour. Until now those fees were not
+            counted, so the pot slowly claimed more than the wallet behind it
+            actually held, and the difference was corrected later in one lump —
+            which looked, from outside, like sats going missing. Fees now come
+            out of the pot as they happen, a sat at a time. The running total is
+            under the FAQ, next to the answer about whether the keeper skims.
+            Short version: never has, and now you can check.
+          </li>
+          <li>
+            The sats figure updates itself. The spring used to show a number
+            that only got checked against the wallet when a pour went out or the
+            keeper pressed refresh; it now re-reads the wallet while anyone is
+            looking at the page.
+          </li>
+          <li>
+            The name in the top-left corner is gone from every page. The ₿ mark
+            is still there and still takes you home. The page already says what
+            it is.
+          </li>
+          <li>
+            The language picker is one small button instead of a row of three.
+            Tap it for English, Español or Bahasa Melayu.
+          </li>
+          <li>
+            If you have not drunk here before, the small print under the address
+            field now points you to a wallet instead of explaining the streak
+            system — which is of no use until you have somewhere to receive a
+            sat. Nothing changed for anyone who has drunk before.
+          </li>
+          <li>
+            The Good to Know link appeared twice at the bottom of the front
+            page. Now once.
+          </li>
+        </ul>
+      </LegalSection>
 
       <LegalSection title="1.7.3 — 7 December 2026">
         <ul className="list-disc space-y-1 pl-5">

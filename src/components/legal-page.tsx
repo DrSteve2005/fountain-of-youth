@@ -18,12 +18,13 @@ export function LegalPage({
   return (
     <div className="min-h-dvh">
       <header className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
-        <Link to="/" className="flex min-w-0 items-center gap-2.5">
+        <Link
+          to="/"
+          aria-label="Fountain of Youth"
+          className="flex shrink-0 items-center"
+        >
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gold font-display text-sm font-semibold text-bg">
             ₿
-          </span>
-          <span className="truncate font-display text-lg font-semibold tracking-tight text-fg">
-            Fountain of Youth
           </span>
         </Link>
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
@@ -97,14 +98,17 @@ export function LegalPage({
 }
 
 export function LegalSection({
+  id,
   title,
   children,
 }: {
+  /** Anchor for a link that should land on this answer rather than the page top. */
+  id?: string;
   title: string;
   children: ReactNode;
 }) {
   return (
-    <section>
+    <section id={id} className={id ? "scroll-mt-6" : undefined}>
       <h2 className="font-display text-lg font-semibold text-fg">{title}</h2>
       <div className="mt-2 space-y-3">{children}</div>
     </section>

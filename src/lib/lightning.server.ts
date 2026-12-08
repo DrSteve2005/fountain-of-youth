@@ -92,6 +92,8 @@ function classifyPayError(err: unknown, status?: number): PayRejected | PayUnkno
 export type OutgoingPayment = {
   state: "sent" | "failed" | "unknown";
   preimage?: string;
+  /** Routing fee the wallet charged, in millisats. Null when it did not say. */
+  feeMsats?: number | null;
 };
 
 export type WalletBlob = {
@@ -105,6 +107,7 @@ type WalletRow = {
   wallet_kind: string | null;
   wallet_blob: string | null;
   wallet_sats: number | null;
+  wallet_sats_at: string | Date | null;
   balance_sats: number;
 };
 
@@ -122,6 +125,18 @@ export async function ensureLightningSchema(sql: Sql): Promise<void> {
   );
   await sql.query(
     "alter table faucet_pool add column if not exists wallet_sats integer not null default 0",
+  );
+  await sql.query(
+    "alter table faucet_pool add column if not exists wallet_sats_at timestamptz",
+  );
+  await sql.query(
+    "alter table faucet_pool add column if not exists fee_msats_total bigint not null default 0",
+  );
+  await sql.query(
+    "alter table faucet_pool add column if not exists fee_msats_owed bigint not null default 0",
+  );
+  await sql.query(
+    "alter table faucet_claims add column if not exists fee_msats integer",
   );
   await sql.query(
     "alter table faucet_claims add column if not exists destination_hash text",
@@ -624,7 +639,10 @@ type NwcClient = {
     preimage?: string;
     amount?: number;
   }>;
-  payInvoice: (req: { invoice: string }) => Promise<{ preimage?: string }>;
+  payInvoice: (req: { invoice: string }) => Promise<{
+    preimage?: string;
+    fees_paid?: number;
+  }>;
   lookupInvoice: (req: { payment_hash?: string; invoice?: string }) => Promise<{
     invoice?: string;
     payment_hash?: string;
@@ -632,6 +650,7 @@ type NwcClient = {
     settled_at?: number;
     preimage?: string;
     amount?: number;
+    fees_paid?: number;
   }>;
   close: () => void;
 };
@@ -794,7 +813,25 @@ export async function lookupDepositPaid(
  * the same as a successful payment. The caller must treat the two differently:
  * only `PayRejected` is safe to refund.
  */
-export async function payBolt11(blob: WalletBlob, bolt11: string): Promise<string> {
+/**
+ * A wallet's reported routing fee, in millisats, or null when it did not say.
+ *
+ * NWC reports `fees_paid` in millisats; LNbits reports `fee`, which it signs
+ * negative for an outgoing payment, so the magnitude is what counts. Anything
+ * unparseable reads as "did not say" rather than as zero: a fee of zero is a
+ * claim that the pour was free, and only the wallet gets to make that claim.
+ */
+function feeMsatsFrom(value: unknown): number | null {
+  if (value == null) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.abs(Math.trunc(n));
+}
+
+export async function payBolt11(
+  blob: WalletBlob,
+  bolt11: string,
+): Promise<{ preimage: string; feeMsats: number | null }> {
   if (blob.kind === "nwc" && blob.nwc) {
     const client = await openNwc(blob.nwc);
     try {
@@ -808,7 +845,7 @@ export async function payBolt11(blob: WalletBlob, bolt11: string): Promise<strin
         // No proof. It may well have gone out; the reconciler decides.
         throw new PayUnknown("The wallet answered without a preimage.");
       }
-      return preimage;
+      return { preimage, feeMsats: feeMsatsFrom(res.fees_paid) };
     } catch (err) {
       throw classifyPayError(err);
     } finally {
@@ -845,14 +882,22 @@ export async function payBolt11(blob: WalletBlob, bolt11: string): Promise<strin
         res.status,
       );
     }
-    const row = (res.data ?? {}) as { preimage?: string; payment_hash?: string };
+    const row = (res.data ?? {}) as {
+      preimage?: string;
+      payment_hash?: string;
+      fee?: number;
+      details?: { fee?: number };
+    };
     const preimage = row.preimage?.trim();
     if (!preimage || preimage.length < 8 || /^0+$/.test(preimage)) {
       // LNbits answers 201 as soon as it accepts the payment; a zero or absent
       // preimage means it has not settled yet.
       throw new PayUnknown("LNbits accepted the pour but has not settled it.");
     }
-    return preimage;
+    return {
+      preimage,
+      feeMsats: feeMsatsFrom(row.fee ?? row.details?.fee),
+    };
   }
   throw new PayRejected("Wallet is not configured.");
 }
@@ -878,7 +923,11 @@ export async function lookupOutgoing(
         "Wallet did not answer.",
       );
       if (nwcSettled(tx)) {
-        return { state: "sent", preimage: tx.preimage?.trim() || undefined };
+        return {
+          state: "sent",
+          preimage: tx.preimage?.trim() || undefined,
+          feeMsats: feeMsatsFrom(tx.fees_paid),
+        };
       }
       if (tx.state === "failed") return { state: "failed" };
       return { state: "unknown" };
@@ -918,7 +967,8 @@ export async function lookupOutgoing(
       pending?: boolean;
       status?: string;
       preimage?: string;
-      details?: { pending?: boolean; preimage?: string };
+      fee?: number;
+      details?: { pending?: boolean; preimage?: string; fee?: number };
     };
     const preimage = (row.preimage ?? row.details?.preimage ?? "").trim();
     const settled =
@@ -930,6 +980,7 @@ export async function lookupOutgoing(
       return {
         state: "sent",
         preimage: preimage && !/^0+$/.test(preimage) ? preimage : undefined,
+        feeMsats: feeMsatsFrom(row.fee ?? row.details?.fee),
       };
     }
     const pending = row.pending ?? row.details?.pending;
@@ -963,7 +1014,7 @@ export async function loadWallet(): Promise<{
   const sql = await getSql();
   await ensureLightningSchema(sql);
   const rows = await sql<WalletRow>`
-    select wallet_kind, wallet_blob, wallet_sats, balance_sats
+    select wallet_kind, wallet_blob, wallet_sats, wallet_sats_at, balance_sats
     from faucet_pool
     where id = 1
   `;
@@ -1004,6 +1055,7 @@ export async function saveWallet(
         wallet_kind = ${blob.kind},
         wallet_blob = ${wrapped},
         wallet_sats = ${walletSats},
+        wallet_sats_at = now(),
         balance_sats = 0
       where id = 1
     `;
@@ -1014,7 +1066,8 @@ export async function saveWallet(
     set
       wallet_kind = ${blob.kind},
       wallet_blob = ${wrapped},
-      wallet_sats = ${walletSats}
+      wallet_sats = ${walletSats},
+      wallet_sats_at = now()
     where id = 1
   `;
 }
@@ -1024,7 +1077,7 @@ export async function clearWallet(): Promise<void> {
   await ensureLightningSchema(sql);
   await sql`
     update faucet_pool
-    set wallet_kind = null, wallet_blob = null, wallet_sats = 0
+    set wallet_kind = null, wallet_blob = null, wallet_sats = 0, wallet_sats_at = null
     where id = 1
   `;
 }
@@ -1032,8 +1085,39 @@ export async function clearWallet(): Promise<void> {
 export async function setWalletSats(walletSats: number): Promise<void> {
   const sql = await getSql();
   await sql`
-    update faucet_pool set wallet_sats = ${walletSats} where id = 1
+    update faucet_pool
+    set wallet_sats = ${walletSats}, wallet_sats_at = now()
+    where id = 1
   `;
+}
+
+/**
+ * Take the right to probe the wallet, at most one caller per window.
+ *
+ * Stamps wallet_sats_at forward before the probe runs, so the page loads
+ * arriving alongside this one read the fresh stamp and serve the cached number
+ * instead of each opening its own connection to the wallet. Returns false when
+ * the copy is still fresh, or when another request holds the window, or when no
+ * wallet is connected.
+ *
+ * The stamp records the attempt, not the answer: a wallet that does not reply
+ * leaves the cached number in place and is not asked again until the next
+ * window, which keeps a sulking wallet from being hammered once per page load.
+ */
+export async function claimWalletProbe(ttlSeconds: number): Promise<boolean> {
+  const sql = await getSql();
+  const rows = await sql<{ id: number }>`
+    update faucet_pool
+    set wallet_sats_at = now()
+    where id = 1
+      and wallet_kind is not null
+      and (
+        wallet_sats_at is null
+        or wallet_sats_at < now() - (${ttlSeconds}::int * interval '1 second')
+      )
+    returning id
+  `;
+  return rows.length > 0;
 }
 
 export function buildNwcBlob(nwcUrl: string): WalletBlob {

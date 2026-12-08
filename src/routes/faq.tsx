@@ -1,6 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { LegalPage, LegalSection } from "@/components/legal-page";
-import { APP_VERSION, isHallowSeason, isXmasSeason } from "@/lib/faucet";
+import {
+  APP_VERSION,
+  formatSats,
+  isHallowSeason,
+  isXmasSeason,
+} from "@/lib/faucet";
 import { useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/faq")({
@@ -9,6 +15,38 @@ export const Route = createFileRoute("/faq")({
     meta: [{ title: "FAQ · Fountain of Youth" }],
   }),
 });
+
+/**
+ * The running routing-fee bill, read from the public pot endpoint.
+ *
+ * Renders nothing at all when the endpoint cannot be reached or has no fees to
+ * report: the answer above it stands on its own, and a trust question is the
+ * wrong place to show a figure that might be wrong.
+ */
+function FeeTotal() {
+  const { t, locale } = useI18n();
+  const pot = useQuery({
+    queryKey: ["pot", "fees"],
+    queryFn: async (): Promise<{ feeSats?: number }> => {
+      const res = await fetch("/api/pot", {
+        headers: { accept: "application/json" },
+      });
+      if (!res.ok) throw new Error("Pot did not answer.");
+      return res.json();
+    },
+    staleTime: 60_000,
+    retry: 0,
+  });
+  const feeSats = pot.data?.feeSats;
+  if (typeof feeSats !== "number" || !Number.isFinite(feeSats) || feeSats <= 0) {
+    return null;
+  }
+  return (
+    <p className="mt-2 font-mono text-xs tabular-nums text-subtle">
+      {t("faq.fees.total", { sats: formatSats(feeSats, locale) })}
+    </p>
+  );
+}
 
 function FaqPage() {
   const { t } = useI18n();
@@ -26,6 +64,11 @@ function FaqPage() {
         <p>{t("faq.why.body")}</p>
       </LegalSection>
 
+      <LegalSection id="fees" title={t("faq.fees.title")}>
+        <p>{t("faq.fees.body")}</p>
+        <FeeTotal />
+      </LegalSection>
+
       <LegalSection title={t("faq.how.title")}>
         <p>{t("faq.how.body")}</p>
       </LegalSection>
@@ -34,7 +77,7 @@ function FaqPage() {
         <p>{t("faq.phoenix.body")}</p>
       </LegalSection>
 
-      <LegalSection title={t("faq.wallets.title")}>
+      <LegalSection id="wallets" title={t("faq.wallets.title")}>
         <p>
           {t("faq.wallets.body")} {t("know.fromFaq")}{" "}
           <Link to="/know" className="text-gold underline-offset-2 hover:underline">

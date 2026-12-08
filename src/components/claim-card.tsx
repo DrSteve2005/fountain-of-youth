@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import {
   Check,
   Clock,
@@ -389,10 +390,19 @@ export function ClaimCard({
               />
             ) : null}
           </div>
-        ) : claimable && drinker && !drinker.found ? (
-          <p className="text-xs text-subtle">{t("claim.first")}</p>
         ) : (
-          <p className="text-xs text-subtle">{t("claim.hint")}</p>
+          // Anyone without a drinking history gets the one thing they can act
+          // on. The streak and grace-day lines that used to sit here explained
+          // a day counter to someone who has no way to receive a sat yet.
+          <p className="text-xs text-subtle">
+            {t("claim.noWallet")}{" "}
+            <Link
+              to="/wallet"
+              className="text-gold underline-offset-2 hover:underline"
+            >
+              {t("claim.getWallet")}
+            </Link>
+          </p>
         )}
 
         {kind === "onchain" && (

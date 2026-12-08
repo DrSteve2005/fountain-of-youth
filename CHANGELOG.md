@@ -57,6 +57,95 @@ Two things to set after deploying:
 The content CSP ships as `Content-Security-Policy-Report-Only`. Watch the
 reports, then rename the header and drop the report-only one.
 
+## Upgrading to 1.7.4
+
+Run migrations `0032` and `0033` before deploying; `npm run build` applies them
+when `DATABASE_URL` is set. Both are additive `add column if not exists` — no
+`DROP`, no `DELETE`, no `UPDATE`, and `faucet_drinkers` is untouched. Boot runs
+the same DDL in `ensureLightningSchema`, so the columns exist whichever lands
+first.
+
+No backfill, and two figures therefore start from zero on deploy rather than
+from the project's history:
+
+- `faucet_pool.wallet_sats_at` is null until the first probe, which reads as
+  stale, so the first state read after deploying refreshes the wallet.
+- `faucet_pool.fee_msats_total` counts routing fees from the deploy onward.
+  Fees paid before it existed were never recorded anywhere and cannot be
+  recovered, so the total under the FAQ answer understates the project's
+  lifetime fee bill. It is honest about what it says — fees charged to the pot
+  since the release — and worth knowing if anyone does the arithmetic against
+  `total_claimed_sats`.
+
+One thing this release does not do: the automatic wallet refresh deliberately
+does not lower `balance_sats` to match a wallet holding less than the pot. The
+keeper's refresh button still does, with a person watching. Unattended, one bad
+probe reading zero would shrink the pot for good.
+
+## [1.7.4] - 2026-12-08
+
+Interface, plus wallet-balance accounting. No change to pours, bands, odds, the
+jackpot, limits, streaks, badges or the basin. Migrations `0032` and `0033`.
+
+### Added
+- Routing fees are charged to the pot. `payBolt11` and `lookupOutgoing`
+  (`lib/lightning.server.ts`) now return the fee the wallet reported — NWC's
+  `fees_paid`, LNbits' `fee`, whose sign is dropped — and `finalizePour` passes
+  it to `chargeRoutingFee`, which debits `balance_sats` and `wallet_sats` and
+  totals it in `faucet_pool.fee_msats_total`. Per-pour fees land on
+  `faucet_claims.fee_msats`.
+
+  A pour used to debit the pot its face amount while the wallet paid that
+  amount plus the fee, so the pot overstated itself by every fee ever paid. The
+  gap only surfaced when the keeper pressed refresh, which clamps the pot down
+  to the wallet and took weeks of fees out in one visible drop — indistinguishable,
+  to anyone watching the pot, from the keeper skimming.
+
+  Sub-sat fees are carried in `fee_msats_owed` and whole sats taken as they
+  accumulate, because one pour's fee is usually a fraction of a sat and
+  flooring each would charge nothing. `chargeRoutingFee` only runs when
+  `finalizePour`'s own `UPDATE` is the one that flipped the pour to `sent`, so
+  a pour settled by both the claim call and the reconciler is billed once. A
+  fee the wallet did not report, or one larger than the pour, is logged and not
+  charged.
+- The cached wallet balance refreshes itself. `faucet_pool.wallet_sats_at`
+  records when `wallet_sats` was last read from the wallet;
+  `refreshWalletIfStale` re-probes on a state read once the copy is over
+  `WALLET_FRESH_MS` (45s) old, in `readPool` and `readPublicPot`.
+  `claimWalletProbe` hands the window to one request with a single conditional
+  `UPDATE`, so concurrent page loads serve the cache instead of each opening
+  its own connection to the wallet — one probe per window whatever the traffic.
+  The stamp records the attempt, not the answer, so a wallet that does not
+  reply is not asked again until the next window.
+- `WalletStatus.feeSats` and `PublicPot.feeSats`: the lifetime fee bill in
+  whole sats, excluding the remainder not yet charged. Shown in the keeper's
+  fill card and under the new FAQ answer, which reads it from `/api/pot` and
+  renders nothing when the endpoint does not answer or the total is zero.
+- FAQ: `faq.fees.*` ("Does the keeper skim?"), placed after `faq.why`. English
+  and Spanish; Malay falls back per key until translated.
+
+### Changed
+- The wordmark is out of both headers — `routes/index.tsx` and
+  `components/legal-page.tsx`, the latter covering FAQ, Good to Know,
+  changelog, feedback and embed. The ₿ badge remains as the link home, with an
+  `aria-label` carrying the name that the removed text used to supply.
+- `components/lang-toggle.tsx` is a dropdown rather than a three-pill row: a
+  globe and the current code, opening the three languages written in their own
+  names. Closes on selection, Escape, or a pointer outside. Roughly 55px wide
+  against the old 110px.
+- The claim card's small print, for anyone with no drinking history, points to
+  a wallet instead of explaining streaks: `claim.noWallet` and
+  `claim.getWallet` (linking to `/know`) replace `claim.first` and
+  `claim.hint`, which are gone from all three tables. Nothing reacts to typing,
+  so the line does not move while the field is filled. Returning drinkers are
+  unaffected — they render the badge branch.
+- `setWalletSats`, `saveWallet` and `clearWallet` maintain `wallet_sats_at`
+  alongside `wallet_sats`.
+
+### Removed
+- The duplicate Good to Know link in the homepage footer row. The same link
+  sits two paragraphs above it with a sentence of explanation attached.
+
 ## [1.7.3] - 2026-12-07
 
 Security. No change to pours, bands, odds, the jackpot, limits, streaks, badges
