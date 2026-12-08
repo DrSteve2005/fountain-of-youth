@@ -64,7 +64,7 @@ function FaqPage() {
         <p>{t("faq.why.body")}</p>
       </LegalSection>
 
-      <LegalSection title={t("faq.fees.title")}>
+      <LegalSection id="fees" title={t("faq.fees.title")}>
         <p>{t("faq.fees.body")}</p>
         <FeeTotal />
       </LegalSection>
@@ -77,7 +77,7 @@ function FaqPage() {
         <p>{t("faq.phoenix.body")}</p>
       </LegalSection>
 
-      <LegalSection title={t("faq.wallets.title")}>
+      <LegalSection id="wallets" title={t("faq.wallets.title")}>
         <p>
           {t("faq.wallets.body")} {t("know.fromFaq")}{" "}
           <Link to="/know" className="text-gold underline-offset-2 hover:underline">

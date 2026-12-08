@@ -98,14 +98,17 @@ export function LegalPage({
 }
 
 export function LegalSection({
+  id,
   title,
   children,
 }: {
+  /** Anchor for a link that should land on this answer rather than the page top. */
+  id?: string;
   title: string;
   children: ReactNode;
 }) {
   return (
-    <section>
+    <section id={id} className={id ? "scroll-mt-6" : undefined}>
       <h2 className="font-display text-lg font-semibold text-fg">{title}</h2>
       <div className="mt-2 space-y-3">{children}</div>
     </section>

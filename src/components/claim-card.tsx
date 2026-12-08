@@ -397,7 +397,8 @@ export function ClaimCard({
           <p className="text-xs text-subtle">
             {t("claim.noWallet")}{" "}
             <Link
-              to="/know"
+              to="/faq"
+              hash="wallets"
               className="text-gold underline-offset-2 hover:underline"
             >
               {t("claim.getWallet")}
