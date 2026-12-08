@@ -44,6 +44,7 @@ type FundCardProps = {
   walletKind: WalletKind | null;
   walletSats: number;
   budgetSats: number;
+  feeSats: number;
   daySpentSats: number;
   dayBudgetSats: number;
   dayCapOff: boolean;
@@ -77,6 +78,7 @@ export function FundCard({
   walletKind,
   walletSats,
   budgetSats,
+  feeSats,
   daySpentSats,
   dayBudgetSats,
   dayCapOff,
@@ -227,6 +229,20 @@ export function FundCard({
         </p>
         <p className="mt-3 font-mono text-xs tabular-nums text-muted">
           Both reset in {resetIn}
+        </p>
+      </div>
+
+      <div className="mt-4">
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="text-sm font-medium text-fg">Routing fees paid</p>
+          <p className="font-mono text-xs tabular-nums text-muted">
+            {formatSats(feeSats)}
+          </p>
+        </div>
+        <p className="mt-1.5 text-xs leading-normal text-subtle">
+          What Lightning has charged to send the pours, since the fees were
+          first recorded. Taken out of the pot as it is charged, so the pot and
+          the wallet stay in step.
         </p>
       </div>
 

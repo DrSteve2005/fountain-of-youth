@@ -609,12 +609,13 @@ function Home() {
   return (
     <div className="min-h-dvh">
       <header className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
-        <a href="/" className="flex min-w-0 items-center gap-2.5">
+        <a
+          href="/"
+          aria-label="Fountain of Youth"
+          className="flex shrink-0 items-center"
+        >
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gold font-display text-sm font-semibold text-bg">
             ₿
-          </span>
-          <span className="truncate font-display text-lg font-semibold tracking-tight text-fg">
-            Fountain of Youth
           </span>
         </a>
         <div className="flex items-center gap-2 sm:gap-3">
@@ -808,6 +809,7 @@ function Home() {
               walletKind={walletStatus?.kind ?? state?.walletKind ?? null}
               walletSats={walletStatus?.walletSats ?? 0}
               budgetSats={walletStatus?.budgetSats ?? balance}
+              feeSats={walletStatus?.feeSats ?? 0}
               daySpentSats={walletStatus?.daySpentSats ?? 0}
               dayBudgetSats={walletStatus?.dayBudgetSats ?? 0}
               dayCapOff={walletStatus?.dayCapOff ?? false}
@@ -929,9 +931,6 @@ function Home() {
         <nav className="mt-3 flex max-w-2xl flex-wrap gap-x-4 gap-y-1 text-xs text-subtle">
           <Link to="/faq" className="text-gold underline-offset-2 hover:underline">
             {t("nav.faq")}
-          </Link>
-          <Link to="/know" className="text-gold underline-offset-2 hover:underline">
-            {t("nav.know")}
           </Link>
           <Link
             to="/embed"

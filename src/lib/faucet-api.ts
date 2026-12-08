@@ -96,6 +96,7 @@ type PoolRow = {
   fund_count: number;
   wallet_kind: string | null;
   wallet_sats: number | null;
+  wallet_sats_at: string | Date | null;
   tip_ln_address: string | null;
   legacy_awarded: number | null;
   maintenance: boolean | null;
@@ -1556,14 +1557,75 @@ async function finalizePour(
   sql: Sql,
   claimId: number,
   preimage: string,
+  feeMsats: number | null = null,
 ): Promise<void> {
+  const settled = (
+    await sql<{ amount_sats: number }>`
+      update faucet_claims
+      set
+        pay_state = 'sent',
+        pay_preimage = ${preimage.slice(0, 160)},
+        pay_checked_at = now(),
+        fee_msats = ${feeMsats}
+      where id = ${claimId} and pay_state = 'pending'
+      returning amount_sats
+    `
+  )[0];
+  // No row means this pour was already settled — by the claim call and then by
+  // the reconciler, say. The fee was charged then; charging it again would bill
+  // the pot twice for one payment.
+  if (!settled) return;
+  await chargeRoutingFee(sql, Number(settled.amount_sats), feeMsats);
+}
+
+/**
+ * Take the routing fee the wallet charged for a pour out of the pot.
+ *
+ * The pot is debited the pour's face amount when the pour is reserved, but the
+ * wallet pays that amount plus the fee. Without this the pot overstates itself
+ * by every fee ever paid, and the gap stays invisible until the keeper's
+ * refresh clamps the pot down to the wallet, taking weeks of fees out in one
+ * drop that looks, to anyone watching the pot, like sats going missing.
+ *
+ * Fees come in millisats and one pour's fee is usually a fraction of a sat, so
+ * flooring each one would charge nothing at all. The remainder is carried in
+ * fee_msats_owed and whole sats are taken as they accumulate. wallet_sats is
+ * debited alongside the pot to keep the cached wallet figure honest between
+ * probes.
+ *
+ * A fee the wallet did not report, or one bigger than the pour itself, is
+ * recorded nowhere and charged to no one: an answer we cannot read is not a
+ * reason to take sats out of the pot. It is logged instead, because a wallet
+ * reporting nonsense fees is worth knowing about.
+ */
+async function chargeRoutingFee(
+  sql: Sql,
+  amountSats: number,
+  feeMsats: number | null,
+): Promise<void> {
+  if (feeMsats == null || !Number.isFinite(feeMsats)) return;
+  const fee = Math.trunc(feeMsats);
+  if (fee <= 0) return;
+  if (fee > Math.max(1_000, amountSats * 1_000)) {
+    console.warn(
+      `[pour] ignoring implausible routing fee: ${fee} msats on a ${amountSats} sat pour`,
+    );
+    return;
+  }
   await sql`
-    update faucet_claims
+    update faucet_pool
     set
-      pay_state = 'sent',
-      pay_preimage = ${preimage.slice(0, 160)},
-      pay_checked_at = now()
-    where id = ${claimId} and pay_state = 'pending'
+      fee_msats_total = fee_msats_total + ${fee}::bigint,
+      balance_sats = greatest(
+        0,
+        balance_sats - ((fee_msats_owed + ${fee}::bigint) / 1000)::int
+      ),
+      wallet_sats = greatest(
+        0,
+        wallet_sats - ((fee_msats_owed + ${fee}::bigint) / 1000)::int
+      ),
+      fee_msats_owed = (fee_msats_owed + ${fee}::bigint) % 1000
+    where id = 1
   `;
 }
 
@@ -1740,7 +1802,12 @@ export async function reconcilePendingPours(
       update faucet_claims set pay_checked_at = now() where id = ${row.id}
     `;
     if (state.state === "sent") {
-      await finalizePour(sql, row.id, state.preimage ?? "settled");
+      await finalizePour(
+        sql,
+        row.id,
+        state.preimage ?? "settled",
+        state.feeMsats ?? null,
+      );
       try {
         await creditReconciledPour(sql, row);
       } catch (err) {
@@ -2095,6 +2162,56 @@ async function readBoards(
   };
 }
 
+/**
+ * How long a cached wallet balance may be served before it is read again.
+ */
+const WALLET_FRESH_MS = 45_000;
+
+/**
+ * Re-read the connected wallet's balance when the cached copy has gone stale.
+ *
+ * wallet_sats is a local copy kept by arithmetic on the pour and fill paths, so
+ * routing fees, and anything spent or received outside the faucet, make it
+ * drift from what the wallet actually holds. Rather than probe on every page
+ * load, or leave it to the keeper's refresh button, this re-reads it whenever
+ * the copy is older than WALLET_FRESH_MS. A visitor therefore never sees a
+ * figure more than that stale, while a site nobody is looking at probes
+ * nothing: the work scales with traffic instead of running on a timer.
+ *
+ * `stampedAt` comes from the caller's own pool read, so a fresh copy costs no
+ * extra query. Only once it is stale does claimWalletProbe run, and that hands
+ * the window to one request: the rest serve the cache instead of each opening
+ * its own connection to the wallet.
+ *
+ * Returns the live balance, or null to mean "use the cached number" — which is
+ * also what a wallet that refuses to answer gets, since a display figure is not
+ * worth failing a page load over.
+ *
+ * Deliberately does not touch balance_sats. The keeper's refresh button lowers
+ * the pot to match a wallet holding less than the pot, because a person is
+ * there to see it happen; doing that unattended would let one bad answer from
+ * the wallet shrink the pot for good. The pour path already pays no more than
+ * the wallet holds, and the figures on the page are capped at it too, so a
+ * stale copy misreports the pot without ever overspending it.
+ */
+async function refreshWalletIfStale(
+  stampedAt: string | Date | null,
+): Promise<number | null> {
+  const stamp = stampedAt ? new Date(stampedAt).getTime() : 0;
+  if (Number.isFinite(stamp) && Date.now() - stamp < WALLET_FRESH_MS) return null;
+  try {
+    const lightning = await import("@/lib/lightning.server");
+    if (!(await lightning.claimWalletProbe(WALLET_FRESH_MS / 1000))) return null;
+    const wallet = await lightning.loadWallet();
+    if (!wallet) return null;
+    const live = await lightning.probeWallet(wallet.blob);
+    await lightning.setWalletSats(live);
+    return live;
+  } catch {
+    return null;
+  }
+}
+
 async function readPool(): Promise<FaucetState> {
   const sql = await getSql();
   await ensureSchemaOnce(sql);
@@ -2115,6 +2232,7 @@ async function readPool(): Promise<FaucetState> {
       fund_count,
       wallet_kind,
       wallet_sats,
+      wallet_sats_at,
       tip_ln_address,
       legacy_awarded,
       maintenance,
@@ -2131,7 +2249,10 @@ async function readPool(): Promise<FaucetState> {
   const walletKind = asWalletKind(pool.wallet_kind);
   const walletConnected = walletKind !== null;
   const balance = walletConnected ? Number(pool.balance_sats) : 0;
-  const walletSats = Number(pool.wallet_sats ?? 0);
+  const live = walletConnected
+    ? await refreshWalletIfStale(pool.wallet_sats_at ?? null)
+    : null;
+  const walletSats = live ?? Number(pool.wallet_sats ?? 0);
   const payable =
     walletConnected && walletSats >= MIN_CLAIM_SATS
       ? Math.min(balance, walletSats)
@@ -2227,8 +2348,25 @@ const EMPTY_POT: PublicPot = {
   flowing: false,
   sealed: true,
   maintenance: false,
+  feeSats: 0,
   updatedAt: new Date(0).toISOString(),
 };
+
+/**
+ * Lifetime routing fees in whole sats. The sub-sat remainder still owed is left
+ * out: it has not been charged to the pot yet, so reporting it would overstate
+ * what the pours have actually cost.
+ */
+async function readFeeSats(sql: Sql): Promise<number> {
+  try {
+    const rows = await sql<{ fee_msats_total: string | number | null }>`
+      select fee_msats_total from faucet_pool where id = 1
+    `;
+    return Math.max(0, Math.floor(Number(rows[0]?.fee_msats_total ?? 0) / 1000));
+  } catch {
+    return 0;
+  }
+}
 
 /** Light public reading for the embed badge and /api/pot. No boards. */
 export async function readPublicPot(): Promise<PublicPot> {
@@ -2239,9 +2377,10 @@ export async function readPublicPot(): Promise<PublicPot> {
       balance_sats: number;
       wallet_kind: string | null;
       wallet_sats: number | null;
+      wallet_sats_at: string | Date | null;
       maintenance: boolean | null;
     }>`
-      select balance_sats, wallet_kind, wallet_sats, maintenance
+      select balance_sats, wallet_kind, wallet_sats, wallet_sats_at, maintenance
       from faucet_pool
       where id = 1
     `;
@@ -2250,7 +2389,10 @@ export async function readPublicPot(): Promise<PublicPot> {
     const walletKind = asWalletKind(pool.wallet_kind);
     const walletConnected = walletKind !== null;
     const balance = walletConnected ? Number(pool.balance_sats) : 0;
-    const walletSats = Number(pool.wallet_sats ?? 0);
+    const live = walletConnected
+      ? await refreshWalletIfStale(pool.wallet_sats_at ?? null)
+      : null;
+    const walletSats = live ?? Number(pool.wallet_sats ?? 0);
     const payable =
       walletConnected && walletSats >= MIN_CLAIM_SATS
         ? Math.min(balance, walletSats)
@@ -2271,6 +2413,7 @@ export async function readPublicPot(): Promise<PublicPot> {
       flowing: !sealed && !dry && !maintenance,
       sealed,
       maintenance,
+      feeSats: await readFeeSats(sql),
       updatedAt: new Date().toISOString(),
     };
   } catch {
@@ -2936,9 +3079,9 @@ export const claimSats = createServerFn({ method: "POST" })
         freeze,
       );
     }
-    let preimage: string;
+    let paid: { preimage: string; feeMsats: number | null };
     try {
-      preimage = await lightning.payBolt11(wallet.blob, bolt11);
+      paid = await lightning.payBolt11(wallet.blob, bolt11);
     } catch (err) {
       // A timeout, a dropped relay, or a wallet that answered without a
       // preimage says nothing about whether the sats left. Refunding the pot
@@ -2973,7 +3116,7 @@ export const claimSats = createServerFn({ method: "POST" })
         error: lightning.payFailureMessage(err),
       };
     }
-    await finalizePour(sql, reserved.claimId, preimage);
+    await finalizePour(sql, reserved.claimId, paid.preimage, paid.feeMsats);
     await syncSpringFromPool(sql);
     const remaining = reserved.balance;
     const today = drinkUtc;
@@ -3786,6 +3929,7 @@ export const getWalletStatus = createServerFn({ method: "POST" })
           kind: null,
           walletSats: 0,
           budgetSats: 0,
+          feeSats: await readFeeSats(sql),
           ...day,
         };
       }
@@ -3816,6 +3960,7 @@ export const getWalletStatus = createServerFn({ method: "POST" })
         kind: wallet.kind,
         walletSats,
         budgetSats,
+        feeSats: await readFeeSats(sql),
         ...day,
       };
     },
@@ -3858,6 +4003,7 @@ export const connectWallet = createServerFn({ method: "POST" })
           kind: blob.kind,
           walletSats,
           budgetSats,
+          feeSats: await readFeeSats(sql),
           ...day,
         };
       } catch (err) {

@@ -43,8 +43,8 @@ export const ms: Dict = {
   "claim.boardPlaceholder": "dipaparkan di papan",
   "claim.streak": "Rentetan hari {n} · teguk +{sip}% · jackpot +{boost}%",
   "claim.streakWaiting": "Tiada rentetan · minum hari ini untuk memulakannya",
-  "claim.first": "Minuman pertama memulakan rentetan.",
-  "claim.hint": "Kembali setiap hari UTC. Tujuh hari mendapat satu hari tangguh.",
+  "claim.noWallet": "Belum ada alamat Lightning?",
+  "claim.getWallet": "Dapatkan dompet",
   "claim.graceReady": "Hari tangguh sedia — satu kali tertinggal tidak akan menghapuskan anda.",
   "claim.onchainWarn":
     "Alamat on-chain tidak boleh menerima tuangan sebenar. Gunakan alamat Lightning.",

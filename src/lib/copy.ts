@@ -46,8 +46,8 @@ const en: Dict = {
   "claim.boardPlaceholder": "shown on the board",
   "claim.streak": "Day {n} streak · sip +{sip}% · jackpot +{boost}%",
   "claim.streakWaiting": "No streak · drink today to start one",
-  "claim.first": "First drink starts a streak.",
-  "claim.hint": "Come back each UTC day. Seven days earns one grace day.",
+  "claim.noWallet": "No Lightning address yet?",
+  "claim.getWallet": "Get a wallet",
   "claim.graceReady": "Grace day ready — one miss will not wipe you.",
   "claim.onchainWarn":
     "On-chain addresses cannot receive a real pour. Use a Lightning address.",
@@ -290,6 +290,10 @@ const en: Dict = {
   "faq.why.title": "Why give away free bitcoin?",
   "faq.why.body":
     "So more people discover Bitcoin. A first sat you actually receive beats a thread you only read. This is not a business. Tips refill the spring. They do not pay a salary.",
+  "faq.fees.title": "Does the keeper skim?",
+  "faq.fees.body":
+    "No. Every sat in the pot comes from fills and the keeper's own stack, and every sat that leaves goes to someone who drinks. Sending over Lightning costs a routing fee on top of each pour, and the spring pays it. That fee is charged to the pot as it happens, so the pot always matches the wallet behind it. Nothing is held back. The payout code is open source.",
+  "faq.fees.total": "Routing fees paid so far: {sats}.",
   "faq.how.title": "How do I drink?",
   "faq.how.body":
     "You need a Lightning address that looks like email: you@wallet.com. Paste it on the home page and press Drink. One paid pour per Lightning address per UTC day. A shared building Wi‑Fi can pour two times a day so neighbours are not locked out. Optional board name (3–16 characters) is public if you set one.",
@@ -403,8 +407,8 @@ const es: Dict = {
   "claim.boardPlaceholder": "se ve en el tablero",
   "claim.streak": "Día {n} de racha · sorbo +{sip}% · bote +{boost}%",
   "claim.streakWaiting": "Sin racha · bebe hoy para empezar una",
-  "claim.first": "El primer trago empieza una racha.",
-  "claim.hint": "Vuelve cada día UTC. Siete días ganan un día de gracia.",
+  "claim.noWallet": "¿Aún no tienes dirección Lightning?",
+  "claim.getWallet": "Consigue una cartera",
   "claim.graceReady": "Día de gracia listo — una falta no te borra.",
   "claim.onchainWarn":
     "Las direcciones en cadena no reciben un trago real. Usa una dirección Lightning.",
@@ -647,6 +651,10 @@ const es: Dict = {
   "faq.why.title": "¿Por qué regalar bitcoin?",
   "faq.why.body":
     "Para que más gente descubra Bitcoin. Un primer sat que recibes vale más que un hilo que solo lees. Esto no es un negocio. Las propinas recargan el manantial. No pagan un sueldo.",
+  "faq.fees.title": "¿El guardián se queda con algo?",
+  "faq.fees.body":
+    "No. Cada sat del manantial viene de llenados y del stack del propio guardián, y cada sat que sale va a alguien que bebe. Enviar por Lightning cuesta una tarifa de enrutamiento además de cada trago, y el manantial la paga. Esa tarifa se carga al manantial en el momento, así que el manantial siempre coincide con la cartera que lo respalda. No se retiene nada. El código de pagos es abierto.",
+  "faq.fees.total": "Tarifas de enrutamiento pagadas hasta ahora: {sats}.",
   "faq.how.title": "¿Cómo bebo?",
   "faq.how.body":
     "Necesitas una dirección Lightning que parece correo: you@wallet.com. Pégala en la portada y pulsa Beber. Un trago pagado por dirección Lightning y día UTC. Un Wi‑Fi de edificio puede verter dos veces al día para no dejar fuera a los vecinos. El nombre en el tablero (3–16 caracteres) es público si lo pones.",
