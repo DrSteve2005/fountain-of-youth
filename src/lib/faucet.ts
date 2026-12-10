@@ -55,7 +55,7 @@ export const REF_TTL_MS = 30 * 86_400_000;
  * Not the version of the terms or the privacy notice: those carry their own,
  * paired with an effective date, and must only move when the text does.
  */
-export const APP_VERSION = "1.7.4";
+export const APP_VERSION = "1.7.5";
 
 export const SITE_ORIGIN = "https://getfountainofyouth.net";
 /**

@@ -3,6 +3,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { Lock, LockOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { BrandMark } from "@/components/brand-mark";
 import { ClaimCard, PourSuccess } from "@/components/claim-card";
 import { DonationSplash } from "@/components/donation-splash";
 import { FaucetWell } from "@/components/faucet-well";
@@ -614,9 +615,7 @@ function Home() {
           aria-label="Fountain of Youth"
           className="flex shrink-0 items-center"
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gold font-display text-sm font-semibold text-bg">
-            ₿
-          </span>
+          <BrandMark className="size-11 shrink-0 text-gold" />
         </a>
         <div className="flex items-center gap-2 sm:gap-3">
           <LangToggle />

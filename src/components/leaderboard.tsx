@@ -24,6 +24,11 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
+/**
+ * Whale tier: the tail above a waterline. A fluke is the one part of a whale
+ * that stays readable in silhouette at 16 px, where a full body turns into a
+ * lozenge. The waterline ties it to the drop and flood marks on the basin.
+ */
 function WhaleIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -36,11 +41,9 @@ function WhaleIcon({ className }: { className?: string }) {
       className={className}
       aria-hidden
     >
-      <path d="M3 16c1.5-5 6-8 11-7 3 .5 5 2.5 6 5H8" />
-      <path d="M8 14c-2 0-4 1.2-5 3" />
-      <path d="M16 11.5V9" />
-      <path d="M19 14h2l-1.2 2.2A2 2 0 0 1 18 17h-1" />
-      <circle cx="9" cy="12.2" r="0.7" fill="currentColor" stroke="none" />
+      <path d="M12 19v-3" />
+      <path d="M12 16c-1.5-2.8-3.8-4.5-6.3-5 2.5-1.3 4.9-.6 6.3 1.7 1.4-2.3 3.8-3 6.3-1.7-2.5.5-4.8 2.2-6.3 5Z" />
+      <path d="M2.5 20.5c2-1.2 4-1.2 6 0s4 1.2 6 0 4-1.2 6 0" />
     </svg>
   );
 }
@@ -223,7 +226,7 @@ export function AnimalBadge({
       className={cn(
         "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium tracking-wide",
         tier === "whale"
-          ? "bg-gold text-bg"
+          ? "bg-gold/25 text-gold"
           : tier === "dolphin" || tier === "fish"
             ? "bg-gold/15 text-gold"
             : "bg-surface-2 text-muted",
@@ -320,24 +323,29 @@ export function Leaderboard({
               <span className="w-5 shrink-0 font-mono text-xs tabular-nums text-subtle">
                 {index + 1}
               </span>
-              <span
-                className={cn(
-                  "flex size-9 shrink-0 items-center justify-center rounded-full",
-                  tab === "guides"
-                    ? "bg-gold/15 text-gold"
-                    : row.tier === "whale"
-                      ? "bg-gold text-bg"
-                      : row.tier === "dolphin" || row.tier === "fish"
-                        ? "bg-gold/15 text-gold"
-                        : "bg-surface-2 text-muted",
-                )}
-              >
-                {tab === "guides" && guideTier(row.referrals) ? (
-                  <GuideIcon tier={guideTier(row.referrals)!} className="size-4" />
-                ) : (
-                  <AnimalMark tier={row.tier} />
-                )}
-              </span>
+              {/* Streaks are about showing up, not about size: the animal badge
+                  says nothing here and the flame on the right already carries
+                  the row. */}
+              {tab === "streak" ? null : (
+                <span
+                  className={cn(
+                    "flex size-9 shrink-0 items-center justify-center rounded-full",
+                    tab === "guides"
+                      ? "bg-gold/15 text-gold"
+                      : row.tier === "whale"
+                        ? "bg-gold/25 text-gold"
+                        : row.tier === "dolphin" || row.tier === "fish"
+                          ? "bg-gold/15 text-gold"
+                          : "bg-surface-2 text-muted",
+                  )}
+                >
+                  {tab === "guides" && guideTier(row.referrals) ? (
+                    <GuideIcon tier={guideTier(row.referrals)!} className="size-4" />
+                  ) : (
+                    <AnimalMark tier={row.tier} />
+                  )}
+                </span>
+              )}
               <div className="min-w-0 flex-1">
                 <p className="flex min-w-0 items-center gap-1.5 text-sm text-fg">
                   <span

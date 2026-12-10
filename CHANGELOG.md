@@ -82,6 +82,50 @@ does not lower `balance_sats` to match a wallet holding less than the pot. The
 keeper's refresh button still does, with a person watching. Unattended, one bad
 probe reading zero would shrink the pot for good.
 
+## [1.7.5] - 2026-12-10
+
+Icons and badge colour. No migration. No change to pours, bands, odds, the
+jackpot, limits, streaks, badges earned or the basin.
+
+### Added
+- `components/brand-mark.tsx`: the site mark as a drawn glyph rather than the
+  `₿` character. It is the `bitcoin-circle` icon from Bitcoin Icons (MIT,
+  Bitcoin Design Community), carrying `fill="currentColor"` so it takes gold
+  from the parent. The icon encloses its own circle, so the `bg-gold` disc the
+  character needed is gone with it.
+
+### Changed
+- Both headers and the embeddable badge use `BrandMark` in place of the
+  character: `routes/index.tsx`, `components/legal-page.tsx` (which covers FAQ,
+  Good to Know, Wallet, changelog, feedback, privacy and terms) and
+  `components/pot-badge.tsx`. Sized `size-11` in the headers and `size-9` on the
+  badge so the drawn circle lands near the 32px and 28px discs it replaces. The
+  link and its `aria-label` are untouched, and the glyph is `aria-hidden`, so
+  the home link reads the same to a screen reader.
+- Drop tier (`components/donorboard.tsx`) is the `drops` icon from Bitcoin
+  Icons, replacing lucide's `Droplets`, which is no longer imported. Bitcoin
+  Icons draws it on a 1px stroke; it is carried at 2 here to hold its weight
+  beside the stream tier's `Waves` and the animal marks.
+- Flood tier is rain over two swells, replacing the drop-and-two-waves mark
+  whose three elements collided at the 16px the badge renders at. Two swells
+  rather than three flat lines keeps it from reading as the stream tier again.
+- Whale tier (`WhaleIcon` in `components/leaderboard.tsx`) is a fluke above a
+  waterline, replacing the side-on body added in 1.5.2. A fluke survives
+  silhouette at 16px where a full body collapses into a lozenge. Dolphin, fish
+  and shrimp are unchanged, so the board now mixes a silhouette fragment with
+  three whole animals.
+- The top tier of each board drops from solid gold to a tint: `bg-gold/25
+  text-gold` in place of `bg-gold text-bg`, for whale on the leaderboard row and
+  in `AnimalBadge`, and for flood on the donor row. Solid gold was the loudest
+  thing on either board and sat next to a gold sats figure. The selected
+  leaderboard tab keeps `bg-gold text-bg` — it is a control, not a badge.
+
+### Removed
+- The animal badge on the streaks tab (`components/leaderboard.tsx`). Lifetime
+  size says nothing about showing up daily, and the flame and day count on the
+  right already carry the row. Streak rows are correspondingly narrower on the
+  left than the sats and guides rows, which keep theirs.
+
 ## [1.7.4] - 2026-12-08
 
 Interface, plus wallet-balance accounting. No change to pours, bands, odds, the

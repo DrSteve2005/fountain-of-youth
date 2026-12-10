@@ -1,6 +1,7 @@
 import { formatSats, type PublicPot } from "@/lib/faucet";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { BrandMark } from "@/components/brand-mark";
 
 export function PotBadge({
   pot,
@@ -33,9 +34,7 @@ export function PotBadge({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-gold font-display text-xs font-semibold text-bg">
-            ₿
-          </span>
+          <BrandMark className="size-9 shrink-0 text-gold" />
           <span className="truncate font-display text-sm font-semibold tracking-tight text-fg">
             {t("embed.title")}
           </span>

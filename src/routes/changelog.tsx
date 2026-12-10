@@ -10,11 +10,46 @@ export const Route = createFileRoute("/changelog")({
 
 function ChangelogPage() {
   return (
-    <LegalPage kicker="the spring" title="Changelog" updated="8 December 2026">
+    <LegalPage kicker="the spring" title="Changelog" updated="10 December 2026">
       <p>
         What changed in public. No commit noise. The fountain is still a
         fountain.
       </p>
+
+      <LegalSection title="1.7.5 — 10 December 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            Same pours, same bands, same odds, same jackpot, same limits, same
+            streaks, same badges. This one is only about how things look.
+          </li>
+          <li>
+            The mark in the top-left corner is a drawn bitcoin glyph instead of
+            the ₿ character, and the same mark now sits on the live badge other
+            sites embed. It still takes you home. It comes from Bitcoin Icons, a
+            free, open set drawn by the Bitcoin Design Community.
+          </li>
+          <li>
+            New badges on the basin. The drop is from that same open set, and
+            the flood — which was three shapes fighting each other in a very
+            small circle — is now rain falling on rising water.
+          </li>
+          <li>
+            The whale is a tail above the water rather than a whole whale. At
+            the size these badges are drawn, a tail is the part you can actually
+            recognise.
+          </li>
+          <li>
+            Whale and flood no longer sit on a solid gold circle. Both now use
+            the same faint gold as the tiers below them, which stops the top of
+            each board from shouting over the sats beside it.
+          </li>
+          <li>
+            The streaks tab no longer shows your animal level. How much you have
+            drunk over a lifetime says nothing about turning up every day, and
+            the streak is already there on the right.
+          </li>
+        </ul>
+      </LegalSection>
 
       <LegalSection title="1.7.4 — 8 December 2026">
         <ul className="list-disc space-y-1 pl-5">
