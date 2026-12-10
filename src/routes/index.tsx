@@ -623,7 +623,7 @@ function Home() {
             type="button"
             variant="ghost"
             size="icon"
-            className="size-11 text-muted hover:text-gold"
+            className="size-11 text-muted hover:bg-transparent hover:text-gold"
             aria-label={isKeeper ? "Lock the spring" : "Keeper"}
             onClick={() => {
               if (isKeeper) lockSpring();

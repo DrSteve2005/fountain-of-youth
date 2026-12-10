@@ -39,14 +39,13 @@ function ChangelogPage() {
             recognise.
           </li>
           <li>
+            On a computer, the keeper lock in the corner no longer draws a box
+            behind itself when you point at it. It just turns gold.
+          </li>
+          <li>
             Whale and flood no longer sit on a solid gold circle. Both now use
             the same faint gold as the tiers below them, which stops the top of
             each board from shouting over the sats beside it.
-          </li>
-          <li>
-            The streaks tab no longer shows your animal level. How much you have
-            drunk over a lifetime says nothing about turning up every day, and
-            the streak is already there on the right.
           </li>
         </ul>
       </LegalSection>

@@ -323,29 +323,24 @@ export function Leaderboard({
               <span className="w-5 shrink-0 font-mono text-xs tabular-nums text-subtle">
                 {index + 1}
               </span>
-              {/* Streaks are about showing up, not about size: the animal badge
-                  says nothing here and the flame on the right already carries
-                  the row. */}
-              {tab === "streak" ? null : (
-                <span
-                  className={cn(
-                    "flex size-9 shrink-0 items-center justify-center rounded-full",
-                    tab === "guides"
-                      ? "bg-gold/15 text-gold"
-                      : row.tier === "whale"
-                        ? "bg-gold/25 text-gold"
-                        : row.tier === "dolphin" || row.tier === "fish"
-                          ? "bg-gold/15 text-gold"
-                          : "bg-surface-2 text-muted",
-                  )}
-                >
-                  {tab === "guides" && guideTier(row.referrals) ? (
-                    <GuideIcon tier={guideTier(row.referrals)!} className="size-4" />
-                  ) : (
-                    <AnimalMark tier={row.tier} />
-                  )}
-                </span>
-              )}
+              <span
+                className={cn(
+                  "flex size-9 shrink-0 items-center justify-center rounded-full",
+                  tab === "guides"
+                    ? "bg-gold/15 text-gold"
+                    : row.tier === "whale"
+                      ? "bg-gold/25 text-gold"
+                      : row.tier === "dolphin" || row.tier === "fish"
+                        ? "bg-gold/15 text-gold"
+                        : "bg-surface-2 text-muted",
+                )}
+              >
+                {tab === "guides" && guideTier(row.referrals) ? (
+                  <GuideIcon tier={guideTier(row.referrals)!} className="size-4" />
+                ) : (
+                  <AnimalMark tier={row.tier} />
+                )}
+              </span>
               <div className="min-w-0 flex-1">
                 <p className="flex min-w-0 items-center gap-1.5 text-sm text-fg">
                   <span

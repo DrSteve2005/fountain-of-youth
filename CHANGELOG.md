@@ -114,17 +114,16 @@ jackpot, limits, streaks, badges earned or the basin.
   silhouette at 16px where a full body collapses into a lozenge. Dolphin, fish
   and shrimp are unchanged, so the board now mixes a silhouette fragment with
   three whole animals.
+- The keeper button no longer fills in on hover. `routes/index.tsx` adds
+  `hover:bg-transparent` to that button, overriding the `ghost` variant's
+  `hover:bg-surface-2`; the colour change to gold carries the hover on its own.
+  Scoped to the button rather than the variant, so other ghost buttons keep
+  their hover fill. The focus ring is unchanged.
 - The top tier of each board drops from solid gold to a tint: `bg-gold/25
   text-gold` in place of `bg-gold text-bg`, for whale on the leaderboard row and
   in `AnimalBadge`, and for flood on the donor row. Solid gold was the loudest
   thing on either board and sat next to a gold sats figure. The selected
   leaderboard tab keeps `bg-gold text-bg` — it is a control, not a badge.
-
-### Removed
-- The animal badge on the streaks tab (`components/leaderboard.tsx`). Lifetime
-  size says nothing about showing up daily, and the flame and day count on the
-  right already carry the row. Streak rows are correspondingly narrower on the
-  left than the sats and guides rows, which keep theirs.
 
 ## [1.7.4] - 2026-12-08
 
