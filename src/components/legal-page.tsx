@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
+import { BrandMark } from "@/components/brand-mark";
 import { LangToggle } from "@/components/lang-toggle";
 import { useI18n } from "@/lib/i18n";
 
@@ -23,9 +24,7 @@ export function LegalPage({
           aria-label="Fountain of Youth"
           className="flex shrink-0 items-center"
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gold font-display text-sm font-semibold text-bg">
-            ₿
-          </span>
+          <BrandMark className="size-11 shrink-0 text-gold" />
         </Link>
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           <LangToggle />
