@@ -39,6 +39,9 @@ import {
   type WatchPour,
   type WatchRefusal,
   streakBoardSince,
+  streakRestoreDays,
+  streakRestoreTarget,
+  STREAK_RESTORE_MAX,
   trustedLastDrink,
   isHallowSeason,
   HALLOW_STREAK_DAYS,
@@ -544,6 +547,10 @@ async function ensureStreakSchema(sql: Sql): Promise<void> {
       updated_at timestamptz not null default now()
     )
   `);
+  // Keeper streak restores. Migration 0034 does the same.
+  await sql.query(
+    "alter table faucet_drinkers add column if not exists streak_restored_at timestamptz",
+  );
 }
 
 async function ensureLegacySchema(sql: Sql): Promise<void> {
@@ -1380,8 +1387,10 @@ async function holdStreakForCap(
       last_paid_at: Date | string | null;
     }>`
       select current_streak, last_drink_utc, grace_token,
-        (select max(c.created_at) from faucet_claims c
-          where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash) as last_paid_at
+        greatest(
+          (select max(c.created_at) from faucet_claims c
+            where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash),
+          faucet_drinkers.streak_restored_at) as last_paid_at
       from faucet_drinkers
       where destination_hash = ${destHash}
       limit 1
@@ -1693,10 +1702,12 @@ async function creditReconciledPour(
       last_paid_at: Date | string | null;
     }>`
       select current_streak, last_drink_utc, grace_token,
-        (select max(c.created_at) from faucet_claims c
-          where c.paid = true
-            and c.destination_hash = faucet_drinkers.destination_hash
-            and c.id <> ${row.id}) as last_paid_at
+        greatest(
+          (select max(c.created_at) from faucet_claims c
+            where c.paid = true
+              and c.destination_hash = faucet_drinkers.destination_hash
+              and c.id <> ${row.id}),
+          faucet_drinkers.streak_restored_at) as last_paid_at
       from faucet_drinkers
       where destination_hash = ${row.destination_hash}
     `
@@ -2112,8 +2123,10 @@ async function readBoards(
   const bySats = await sql<DrinkerRow>`
     select destination_mask, username, total_sats, drink_count, current_streak, last_drink_utc,
            is_legacy, legacy_rank, is_pour_500, is_pour_1000, grace_token, is_hallow, is_xmas,
-           (select max(c.created_at) from faucet_claims c
-             where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash) as last_paid_at,
+           greatest(
+             (select max(c.created_at) from faucet_claims c
+               where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash),
+             faucet_drinkers.streak_restored_at) as last_paid_at,
            (select count(*)::int from faucet_referrals r
              where r.referrer_hash = faucet_drinkers.destination_hash) as referral_count
     from faucet_drinkers
@@ -2124,8 +2137,10 @@ async function readBoards(
   const byStreak = await sql<DrinkerRow>`
     select destination_mask, username, total_sats, drink_count, current_streak, last_drink_utc,
            is_legacy, legacy_rank, is_pour_500, is_pour_1000, grace_token, is_hallow, is_xmas,
-           (select max(c.created_at) from faucet_claims c
-             where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash) as last_paid_at,
+           greatest(
+             (select max(c.created_at) from faucet_claims c
+               where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash),
+             faucet_drinkers.streak_restored_at) as last_paid_at,
            (select count(*)::int from faucet_referrals r
              where r.referrer_hash = faucet_drinkers.destination_hash) as referral_count
     from faucet_drinkers
@@ -2138,8 +2153,10 @@ async function readBoards(
     select d.destination_mask, d.username, d.total_sats, d.drink_count, d.current_streak,
            d.last_drink_utc, d.is_legacy, d.legacy_rank, d.is_pour_500, d.is_pour_1000,
            d.grace_token, d.is_hallow, d.is_xmas,
-           (select max(c.created_at) from faucet_claims c
-             where c.paid = true and c.destination_hash = d.destination_hash) as last_paid_at,
+           greatest(
+             (select max(c.created_at) from faucet_claims c
+               where c.paid = true and c.destination_hash = d.destination_hash),
+             d.streak_restored_at) as last_paid_at,
            r.n as referral_count
     from (
       select referrer_hash, count(*)::int as n, max(created_at) as reached_at
@@ -2459,8 +2476,10 @@ export const lookupDrinker = createServerFn({ method: "POST" })
       await sql<DrinkerRow>`
       select destination_mask, username, total_sats, drink_count, current_streak, last_drink_utc,
              is_legacy, legacy_rank, is_pour_500, is_pour_1000, grace_token, is_hallow, is_xmas,
-             (select max(c.created_at) from faucet_claims c
-               where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash) as last_paid_at,
+             greatest(
+               (select max(c.created_at) from faucet_claims c
+                 where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash),
+               faucet_drinkers.streak_restored_at) as last_paid_at,
              (select count(*)::int from faucet_referrals r
                where r.referrer_hash = faucet_drinkers.destination_hash) as referral_count
       from faucet_drinkers
@@ -2652,7 +2671,7 @@ export const createChallenge = createServerFn({ method: "POST" })
         return {
           ok: false,
           error:
-            "The spring is under maintenance. Streaks are frozen. Come back in a day or two.",
+            "The spring is under maintenance. Streaks are frozen. Come back soon.",
         };
       }
       const lightning = await import("@/lib/lightning.server");
@@ -2741,7 +2760,7 @@ export const claimSats = createServerFn({ method: "POST" })
       return {
         ok: false,
         error:
-          "The spring is under maintenance. Streaks are frozen. Come back in a day or two.",
+          "The spring is under maintenance. Streaks are frozen. Come back soon.",
       };
     }
     const wallet = await lightning.loadWallet();
@@ -2936,8 +2955,10 @@ export const claimSats = createServerFn({ method: "POST" })
       await sql<DrinkerRow>`
       select destination_mask, username, total_sats, drink_count, current_streak, last_drink_utc,
              is_legacy, legacy_rank, is_pour_500, is_pour_1000, grace_token, is_hallow, is_xmas,
-             (select max(c.created_at) from faucet_claims c
-               where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash) as last_paid_at
+             greatest(
+               (select max(c.created_at) from faucet_claims c
+                 where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash),
+               faucet_drinkers.streak_restored_at) as last_paid_at
       from faucet_drinkers
       where destination_hash = ${destHash}
     `
@@ -3712,6 +3733,220 @@ export const forgiveFarmLine = createServerFn({ method: "POST" })
     },
   );
 
+/** What the keeper sees about one drinker before and after a streak restore. */
+export type StreakRestoreView = {
+  ok: true;
+  mask: string;
+  username: string | null;
+  /** The streak the board shows right now. 0 when it has broken. */
+  liveStreak: number;
+  /** The number still stored on the row. After a break this is the run that broke. */
+  storedStreak: number;
+  /** Longest run of paid days in a row on record. A hint, not a rule. */
+  bestRun: number;
+  lastPaidDay: string | null;
+  drinks: number;
+};
+
+type StreakRestoreRow = {
+  destination_hash: string;
+  destination_mask: string;
+  username: string | null;
+  current_streak: number;
+  last_drink_utc: string | null;
+  grace_token: boolean | null;
+  drink_count: number;
+  last_paid_at: Date | string | null;
+  last_real_paid_at: Date | string | null;
+};
+
+/**
+ * Find one drinker for a keeper streak restore, by Lightning address or board
+ * nickname. The address is hashed exactly as a pour hashes it, so the keeper
+ * never needs to see or handle a hash.
+ */
+async function findRestoreRow(
+  sql: Sql,
+  who: string,
+): Promise<{ ok: true; row: StreakRestoreRow } | { ok: false; error: string }> {
+  const target = streakRestoreTarget(who);
+  if (!target) {
+    return {
+      ok: false,
+      error: "Paste their Lightning address (name@wallet.com) or their nickname.",
+    };
+  }
+  // Matched by address hash or by nickname, never both: a nickname search must
+  // not be able to reach a row through some other column.
+  let rows: StreakRestoreRow[];
+  if (target.kind === "address") {
+    const lightning = await import("@/lib/lightning.server");
+    const destHash = await lightning.sha256Hex(`dest:${target.norm}`);
+    rows = await sql<StreakRestoreRow>`
+      select destination_hash, destination_mask, username, current_streak, last_drink_utc,
+             grace_token, drink_count,
+             greatest(
+               (select max(c.created_at) from faucet_claims c
+                 where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash),
+               faucet_drinkers.streak_restored_at) as last_paid_at,
+             (select max(c.created_at) from faucet_claims c
+               where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash)
+               as last_real_paid_at
+      from faucet_drinkers
+      where destination_hash = ${destHash}
+      limit 1
+    `;
+  } else {
+    rows = await sql<StreakRestoreRow>`
+      select destination_hash, destination_mask, username, current_streak, last_drink_utc,
+             grace_token, drink_count,
+             greatest(
+               (select max(c.created_at) from faucet_claims c
+                 where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash),
+               faucet_drinkers.streak_restored_at) as last_paid_at,
+             (select max(c.created_at) from faucet_claims c
+               where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash)
+               as last_real_paid_at
+      from faucet_drinkers
+      where username = ${target.name}
+      limit 1
+    `;
+  }
+  const row = rows[0];
+  if (!row) {
+    return {
+      ok: false,
+      error:
+        target.kind === "address"
+          ? "No drinker with that address. Check the spelling, or try their nickname."
+          : "No drinker with that nickname.",
+    };
+  }
+  return { ok: true, row };
+}
+
+async function viewRestoreRow(
+  sql: Sql,
+  row: StreakRestoreRow,
+): Promise<StreakRestoreView> {
+  const { freeze } = await loadFreeze(sql);
+  const hasGrace = Boolean(row.grace_token);
+  const anchor = trustedLastDrink(
+    row.last_drink_utc,
+    paidUtc(row.last_paid_at),
+    freeze,
+    hasGrace,
+  );
+  const days = await sql<{ day: string }>`
+    select distinct to_char(created_at at time zone 'UTC', 'YYYY-MM-DD') as day
+    from faucet_claims
+    where paid = true and destination_hash = ${row.destination_hash}
+  `;
+  return {
+    ok: true,
+    mask: row.destination_mask,
+    username: row.username?.trim() || null,
+    liveStreak: liveStreak(
+      Number(row.current_streak),
+      anchor,
+      new Date(),
+      freeze,
+      hasGrace,
+    ),
+    storedStreak: Number(row.current_streak),
+    bestRun: longestPaidRun(days.map((d) => String(d.day))),
+    lastPaidDay: paidUtc(row.last_real_paid_at),
+    drinks: Number(row.drink_count),
+  };
+}
+
+/** Look a drinker up for a streak restore. Changes nothing. Keeper only. */
+export const findStreakDrinker = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      ...KEEPER_CREDENTIAL,
+      who: z.string().trim().min(3).max(200),
+    }),
+  )
+  .handler(
+    async ({ data }): Promise<StreakRestoreView | { ok: false; error: string }> => {
+      const keeperCheck = await keeperGate(data);
+      if (!keeperCheck.ok) {
+        return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
+      }
+      const sql = await getSql();
+      await ensureSchemaOnce(sql);
+      const found = await findRestoreRow(sql, data.who);
+      if (!found.ok) return found;
+      return viewRestoreRow(sql, found.row);
+    },
+  );
+
+/**
+ * Hand a drinker their streak back. Keeper only.
+ *
+ * Sets the run to `streak` the way a held streak is set: it shows on the board
+ * at once, a pour today carries it on, and they have until the end of tomorrow
+ * (UTC). streak_restored_at is read next to their last paid pour everywhere a
+ * streak is checked, which is what keeps the "a dead streak stays dead" check
+ * from undoing this on the next drink. See streakRestoreDays. Totals, pours and badges are left alone: Winter Lights and the Haunting
+ * still count real paid days only.
+ */
+export const restoreStreak = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      ...KEEPER_CREDENTIAL,
+      who: z.string().trim().min(3).max(200),
+      streak: z.number().int().min(1).max(STREAK_RESTORE_MAX),
+    }),
+  )
+  .handler(
+    async ({
+      data,
+    }): Promise<
+      (StreakRestoreView & { before: number }) | { ok: false; error: string }
+    > => {
+      const keeperCheck = await keeperGate(data);
+      if (!keeperCheck.ok) {
+        return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
+      }
+      const sql = await getSql();
+      await ensureSchemaOnce(sql);
+      const found = await findRestoreRow(sql, data.who);
+      if (!found.ok) return found;
+      const before = await viewRestoreRow(sql, found.row);
+      const restore = streakRestoreDays(paidUtc(found.row.last_real_paid_at));
+      const restoredAt = new Date(`${restore.restoredAt}T12:00:00.000Z`);
+      const updated = await sql<StreakRestoreRow>`
+        update faucet_drinkers
+        set
+          current_streak = ${data.streak},
+          last_drink_utc = ${restore.lastDrink},
+          streak_restored_at = ${restoredAt},
+          updated_at = now()
+        where destination_hash = ${found.row.destination_hash}
+        returning destination_hash, destination_mask, username, current_streak,
+                  last_drink_utc, grace_token, drink_count,
+                  greatest(
+                    (select max(c.created_at) from faucet_claims c
+                      where c.paid = true
+                        and c.destination_hash = faucet_drinkers.destination_hash),
+                    faucet_drinkers.streak_restored_at) as last_paid_at,
+                  (select max(c.created_at) from faucet_claims c
+                    where c.paid = true
+                      and c.destination_hash = faucet_drinkers.destination_hash)
+                    as last_real_paid_at
+      `;
+      const row = updated[0];
+      if (!row) return { ok: false, error: "That drinker could not be updated." };
+      console.info(
+        `[keeper] streak restored for ${row.destination_mask}: ${before.liveStreak} -> ${data.streak}`,
+      );
+      const after = await viewRestoreRow(sql, row);
+      return { ...after, before: before.liveStreak };
+    },
+  );
+
 export const listFillBlocks = createServerFn({ method: "POST" })
   .validator(z.object({ ...KEEPER_CREDENTIAL }))
   .handler(
@@ -4209,7 +4444,7 @@ export const createPublicTip = createServerFn({ method: "POST" })
         return {
           ok: false,
           error:
-            "The spring is under maintenance. Streaks are frozen. Come back in a day or two.",
+            "The spring is under maintenance. Streaks are frozen. Come back soon.",
         };
       }
       const destNorm = data.destination.trim().toLowerCase();

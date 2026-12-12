@@ -55,7 +55,7 @@ export const REF_TTL_MS = 30 * 86_400_000;
  * Not the version of the terms or the privacy notice: those carry their own,
  * paired with an effective date, and must only move when the text does.
  */
-export const APP_VERSION = "1.7.5";
+export const APP_VERSION = "1.7.6";
 
 export const SITE_ORIGIN = "https://getfountainofyouth.net";
 /**
@@ -368,7 +368,7 @@ export type PublicPot = {
   updatedAt: string;
 };
 
-export type Lang = "en" | "es" | "ms";
+export type Lang = "en" | "es" | "ms" | "de" | "sv";
 
 export function formatSats(n: number, locale = "en-US"): string {
   return `${Math.max(0, Math.floor(n)).toLocaleString(locale)} sats`;
@@ -1335,6 +1335,51 @@ export function applyStreakDrink(
   const earnedGrace = !token && streak > 0 && streak % GRACE_EVERY === 0;
   if (earnedGrace) token = true;
   return { streak, graceToken: token, usedGrace, earnedGrace };
+}
+
+/** Highest streak the keeper can hand back in one go. */
+export const STREAK_RESTORE_MAX = 365;
+
+/**
+ * Who the keeper means when restoring a streak: a Lightning address (hashed the
+ * same way a pour hashes it) or a board nickname, with or without a leading @.
+ */
+export type StreakRestoreTarget =
+  | { kind: "address"; norm: string }
+  | { kind: "name"; name: string };
+
+export function streakRestoreTarget(raw: string): StreakRestoreTarget | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (isClaimableLightning(s)) return { kind: "address", norm: s.toLowerCase() };
+  const name = s.replace(/^@/, "").trim().toLowerCase();
+  if (/^[a-z][a-z0-9_]{2,15}$/.test(name)) return { kind: "name", name };
+  return null;
+}
+
+/**
+ * The two days a keeper streak restore writes.
+ *
+ * `lastDrink` is always today, the same as a streak held on a dry day: the board
+ * shows the run at once, a pour today carries it on to N + 1, and a drinker who
+ * cannot make it today still has all of tomorrow (UTC).
+ *
+ * `restoredAt` is stored as streak_restored_at and read next to the drinker's
+ * last paid pour everywhere a streak is checked, so trustedLastDrink treats it
+ * like a paid day. Without it, the check that stops a dead streak coming back
+ * would undo the restore on the very next drink. It is yesterday, so a pour today
+ * still counts as a new day; or today, when they already have a paid pour today
+ * that is part of the run being handed back.
+ */
+export function streakRestoreDays(
+  lastPaidUtc: string | null,
+  now = new Date(),
+): { lastDrink: string; restoredAt: string } {
+  const today = utcDateString(now);
+  return {
+    lastDrink: today,
+    restoredAt: lastPaidUtc === today ? today : utcShift(today, -1),
+  };
 }
 
 export function classifyDestination(raw: string): DestinationKind | null {

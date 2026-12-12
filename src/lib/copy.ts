@@ -1,5 +1,7 @@
 import type { Lang } from "@/lib/faucet";
+import { de } from "@/lib/copy-de";
 import { ms } from "@/lib/copy-ms";
+import { sv } from "@/lib/copy-sv";
 
 type Dict = Record<string, string>;
 
@@ -30,7 +32,7 @@ const en: Dict = {
   "well.tap": "Tap the fountain to fill",
   "maint.title": "Under maintenance",
   "maint.body":
-    "The keeper is moving Lightning. Drink and fill are paused for a day or two. Your streak is frozen — it will not break while the spring is closed.",
+    "The keeper has closed the spring to work on it. Drinking and filling are paused until it reopens. Your streak is frozen — it will not break while the spring is closed.",
   "stats.spring": "In the spring",
   "stats.poured": "Poured",
   "stats.drips": "Drips",
@@ -171,7 +173,7 @@ const en: Dict = {
     "Lifetime paid sats on that hashed address. Under 1,000 is shrimp. 1,000–4,999 is fish. 5,000–9,999 is dolphin. 10,000+ is whale. It is a level, not a prize.",
   "faq.fill.title": "How do I fill the spring?",
   "faq.fill.body":
-    "Tap the fountain. Paste your Lightning address (for the daily cap), pick an amount, pay the invoice. Min 100 sats. Max 10,000 sats. One address per 24 hours. 100% to pours. Paid fills are listed under the basin.",
+    "Tap the fountain. Paste your Lightning address (for the daily cap), pick an amount, pay the invoice. Min 100 sats. Max 10,000 sats. One address per 24 hours. 100% to pours. Paid fills are listed under the basin by total filled: Drop under 1,000 sats, Stream 1,000–4,999, Flood 5,000 and up.",
   "faq.cap.title": "Why is there a cap?",
   "faq.cap.body":
     "This is a small public spring, not a donation drive and not a mixing tub. Filling does not buy extra drinks or better odds. It does put your masked address under the basin.",
@@ -204,15 +206,11 @@ const en: Dict = {
   "guides.body": "Who brought the most people to the spring. First paid drinks only.",
   "guides.empty":
     "No invites yet. After your first pour, your link is on the drink card.",
-  "guides.legend":
-    "Scout 1 · Guide 3 · Pathfinder 10 · Cartographer 21. A badge only, no extra sats.",
   "guides.count": "{n} invited",
   "guides.countOne": "1 invited",
   "board.empty": "No paid drinkers yet. First pour starts a streak.",
   "board.frozen":
-    "Streaks are frozen while the spring is under maintenance. Shrimp under 1,000 · Fish 1,000–4,999 · Dolphin 5,000–9,999 · Whale 10,000+.",
-  "board.legend":
-    "Shrimp under 1,000 · Fish 1,000–4,999 · Dolphin 5,000–9,999 · Whale 10,000+.",
+    "Streaks are frozen while the spring is under maintenance.",
   "animal.shrimp": "Shrimp",
   "animal.fish": "Fish",
   "animal.dolphin": "Dolphin",
@@ -224,7 +222,6 @@ const en: Dict = {
   "basin.tab": "Basin",
   "basin.body": "Who filled the spring. Listed. No extra drink, no better odds.",
   "basin.empty": "No fills yet. The first paid invoice is listed here.",
-  "basin.legend": "Drop under 1,000 · Stream 1,000–4,999 · Flood 5,000+. 100% to pours.",
   "how.aimTitle": "Aim",
   "how.aimBody":
     "Drop in a Lightning address like name@walletofsatoshi.com or you@getalby.com.",
@@ -247,11 +244,14 @@ const en: Dict = {
     "Tell the keeper if something broke, if a neighbour got locked out, or if you have an idea. This does not create an account. It opens your mail app to",
   "feedback.warn": "Do not send seeds, NWC strings, or the keeper phrase.",
   "feedback.write": "Write",
+  "feedback.updated": "12 December 2026",
   "feedback.bug": "Bug",
   "feedback.idea": "Idea",
+  "feedback.translation": "Translation",
   "feedback.other": "Other",
   "feedback.message": "Message",
   "feedback.placeholder": "What should the keeper know?",
+  "feedback.translationHint": "Which language, which text, and what should it say instead?",
   "feedback.send": "Open mail",
   "nav.privacy": "Privacy",
   "nav.terms": "Terms",
@@ -299,10 +299,10 @@ const en: Dict = {
   "faq.guide.title": "What is the Guide badge?",
   "faq.guide.body":
     "After your first paid drink, the drink card shows your invite link. When someone takes their first paid drink through it, they count for you. Scout at 1, Guide at 3, Pathfinder at 10, Cartographer at 21. It is a badge only: no extra sats, no better odds. Each person counts once, for one guide. An address that already drank does not count, and neither does a drink from a connection you have drunk from yourself. The link carries a random code, not your address. No account.",
-  "faq.updated": "30 November 2026",
-  "faq.maint.title": "The spring says maintenance",
+  "faq.updated": "12 December 2026",
+  "faq.maint.title": "Why is the spring closed?",
   "faq.maint.body":
-    "The keeper is moving the Lightning wallet. Drink and fill pause. Streaks freeze for those days — you will not lose a day because the well was closed.",
+    "The keeper closes the spring while working on it, for an update to the site or a fix to the Lightning connection that pays the pours. Drinking and filling pause until it reopens. Streaks freeze for those days, so you will not lose a day because the spring was closed.",
   "faq.what.title": "What is this?",
   "faq.what.body":
     "A public Lightning spring. Paste an address, drink a random pour of sats. No account. The pot is loaded by the keeper and by tips. 100% of tips go back into pours.",
@@ -330,7 +330,7 @@ const en: Dict = {
     "Yes. A small live badge: iframe /embed, or fetch /api/pot for JSON. No key. The numbers are already on the home page.",
   "faq.lang.title": "Idioma / language",
   "faq.lang.body":
-    "English, Spanish or Malay. The switch is in the header. It stays on this device.",
+    "English, Spanish, Malay, German or Swedish. The switch is in the header. It stays on this device.",
   "error.alreadyDrank": "That Lightning address already drank today.",
   "error.ipCap":
     "This connection already poured enough today. Shared Wi‑Fi gets two drinks a day.",
@@ -365,8 +365,7 @@ const en: Dict = {
     "The spring could not send the pour in time. Your address is fine. Try again.",
   "error.payFail": "Lightning payment failed.",
   "error.slow": "Slow down a moment, then try again.",
-  "error.maint":
-    "The spring is under maintenance. Streaks are frozen. Come back in a day or two.",
+  "error.maint": "The spring is under maintenance. Streaks are frozen. Come back soon.",
   "xmas.kicker": "Winter Lights",
   "xmas.body": "Drink three days in a row to earn a candle badge.",
   "xmas.mark": "Candle badge",
@@ -410,7 +409,7 @@ const es: Dict = {
   "well.tap": "Toca la fuente para llenar",
   "maint.title": "En mantenimiento",
   "maint.body":
-    "El guardián está moviendo Lightning. Beber y llenar pausan uno o dos días. Tu racha queda congelada — no se rompe mientras el manantial está cerrado.",
+    "El guardián ha cerrado el manantial para trabajar en él. Beber y llenar están en pausa hasta que vuelva a abrir. Tu racha queda congelada — no se rompe mientras el manantial está cerrado.",
   "stats.spring": "En el manantial",
   "stats.poured": "Vertido",
   "stats.drips": "Tragos",
@@ -539,7 +538,7 @@ const es: Dict = {
     "Si el teléfono muere, ¿sigues llegando a las monedas? Si la respuesta es no, arréglalo antes de que el montón crezca.",
   "faq.phoenix.title": "Uso Phoenix",
   "faq.phoenix.body":
-    "En Phoenix: Recibir → dirección Lightning (o LNURL). Copia la cadena estilo name@phoenixwallet.me. No una factura bolt11. No una dirección en cadena bc1…. No un QR de una factura de cantidad fija. Phoenix tiene que estar lo bastante en línea para liquidar. Si el trago falla, espera y bebe otra vez después de la recarga — no se te cuenta un segundo trago del día salvo que los sats aterricen.",
+    "En Phoenix: Recibir → dirección Lightning (o LNURL). Copia la cadena estilo name@phoenixwallet.me. No una factura bolt11. No una dirección en cadena (bc1…). No un QR de una factura de cantidad fija. Phoenix tiene que estar lo bastante en línea para liquidar. Si el trago falla, espera y bebe otra vez después de la recarga — no se te cuenta un segundo trago del día salvo que los sats aterricen.",
   "faq.wallets.title": "¿Qué monederos sirven?",
   "faq.wallets.body":
     "Cualquier monedero que te dé una dirección Lightning: Phoenix, Wallet of Satoshi, Alby, Zeus, Blink, Muun (si ofrece dirección Lightning) y la mayoría. Las direcciones Bitcoin en cadena no pagan.",
@@ -551,7 +550,7 @@ const es: Dict = {
     "Sats pagados de por vida en esa dirección hasheada. Bajo 1.000 es camarón. 1.000–4.999 es pez. 5.000–9.999 es delfín. 10.000+ es ballena. Es un nivel, no un premio.",
   "faq.fill.title": "¿Cómo lleno el manantial?",
   "faq.fill.body":
-    "Toca la fuente. Pega tu dirección Lightning (para el tope diario), elige una cantidad, paga la factura. Mínimo 100 sats. Máximo 10.000 sats. Una dirección cada 24 horas. 100% a tragos. Los llenados pagados se listan en la pila.",
+    "Toca la fuente. Pega tu dirección Lightning (para el tope diario), elige una cantidad, paga la factura. Mínimo 100 sats. Máximo 10.000 sats. Una dirección cada 24 horas. 100% a tragos. Los llenados pagados se listan en la pila según el total llenado: Gota bajo 1.000 sats, Arroyo 1.000–4.999, Crecida desde 5.000.",
   "faq.cap.title": "¿Por qué hay un tope?",
   "faq.cap.body":
     "Esto es un manantial público pequeño, no una campaña ni un tubo de mezcla. Llenar no compra tragos extra ni mejor suerte. Sí pone tu dirección enmascarada en la pila.",
@@ -584,15 +583,11 @@ const es: Dict = {
   "guides.body": "Quién trajo a más gente al manantial. Solo primeros tragos pagados.",
   "guides.empty":
     "Aún no hay invitaciones. Después de tu primer trago, tu enlace está en la tarjeta de beber.",
-  "guides.legend":
-    "Explorador 1 · Guía 3 · Pionero 10 · Cartógrafo 21. Solo una insignia, sin sats extra.",
   "guides.count": "{n} invitados",
   "guides.countOne": "1 invitado",
   "board.empty": "Aún no hay bebedores. El primer trago empieza una racha.",
   "board.frozen":
-    "Las rachas están congeladas mientras el manantial está en mantenimiento. Camarón bajo 1.000 · Pez 1.000–4.999 · Delfín 5.000–9.999 · Ballena 10.000+.",
-  "board.legend":
-    "Camarón bajo 1.000 · Pez 1.000–4.999 · Delfín 5.000–9.999 · Ballena 10.000+.",
+    "Las rachas están congeladas mientras el manantial está en mantenimiento.",
   "animal.shrimp": "Camarón",
   "animal.fish": "Pez",
   "animal.dolphin": "Delfín",
@@ -604,7 +599,6 @@ const es: Dict = {
   "basin.tab": "Pila",
   "basin.body": "Quién llenó el manantial. Listado. Sin trago extra ni mejor suerte.",
   "basin.empty": "Aún no hay llenados. La primera factura pagada se lista aquí.",
-  "basin.legend": "Gota bajo 1.000 · Arroyo 1.000–4.999 · Crecida 5.000+. 100% a tragos.",
   "how.aimTitle": "Apunta",
   "how.aimBody":
     "Pega una dirección Lightning como name@walletofsatoshi.com o you@getalby.com.",
@@ -627,11 +621,14 @@ const es: Dict = {
     "Cuéntale al guardián si algo se rompió, si un vecino quedó fuera, o si tienes una idea. Esto no crea una cuenta. Abre tu correo hacia",
   "feedback.warn": "No envíes semillas, cadenas NWC ni la frase del guardián.",
   "feedback.write": "Escribir",
+  "feedback.updated": "12 de diciembre de 2026",
   "feedback.bug": "Fallo",
   "feedback.idea": "Idea",
+  "feedback.translation": "Traducción",
   "feedback.other": "Otro",
   "feedback.message": "Mensaje",
   "feedback.placeholder": "¿Qué debe saber el guardián?",
+  "feedback.translationHint": "¿Qué idioma, qué texto y qué debería decir en su lugar?",
   "feedback.send": "Abrir el correo",
   "nav.privacy": "Privacidad",
   "nav.terms": "Términos",
@@ -679,10 +676,10 @@ const es: Dict = {
   "faq.guide.title": "¿Qué es la insignia de Guía?",
   "faq.guide.body":
     "Después de tu primer trago pagado, la tarjeta de beber muestra tu enlace de invitación. Cuando alguien bebe su primer trago pagado con él, cuenta para ti. Explorador con 1, Guía con 3, Pionero con 10, Cartógrafo con 21. Es solo una insignia: sin sats extra, sin mejor suerte. Cada persona cuenta una vez, para un solo guía. Una dirección que ya bebió no cuenta, ni un trago desde una conexión desde la que tú mismo bebiste. El enlace lleva un código al azar, no tu dirección. Sin cuenta.",
-  "faq.updated": "30 de noviembre de 2026",
-  "faq.maint.title": "El manantial dice mantenimiento",
+  "faq.updated": "12 de diciembre de 2026",
+  "faq.maint.title": "¿Por qué está cerrado el manantial?",
   "faq.maint.body":
-    "El guardián está moviendo el monedero Lightning. Beber y llenar pausan. Las rachas se congelan esos días — no pierdes un día porque el pozo estaba cerrado.",
+    "El guardián cierra el manantial mientras trabaja en él, para actualizar el sitio o arreglar la conexión Lightning que paga los tragos. Beber y llenar se pausan hasta que vuelve a abrir. Las rachas se congelan esos días, así que no pierdes un día porque el manantial estuvo cerrado.",
   "faq.what.title": "¿Qué es esto?",
   "faq.what.body":
     "Un manantial Lightning público. Pega una dirección, bebe un trago al azar de sats. Sin cuenta. El pozo lo carga el guardian y las propinas. El 100% de las propinas vuelve a tragos.",
@@ -710,7 +707,7 @@ const es: Dict = {
     "Sí. Una placa en vivo: iframe /embed, o pide /api/pot para JSON. Sin clave. Los números ya están en la portada.",
   "faq.lang.title": "Idioma / language",
   "faq.lang.body":
-    "Inglés, español o malayo. El interruptor está en la cabecera. Queda en este aparato.",
+    "Inglés, español, malayo, alemán o sueco. El interruptor está en la cabecera. Queda en este aparato.",
   "error.alreadyDrank": "Esa dirección Lightning ya bebió hoy.",
   "error.ipCap":
     "Esta conexión ya vertió bastante hoy. El Wi‑Fi compartido tiene dos tragos al día.",
@@ -746,7 +743,7 @@ const es: Dict = {
   "error.payFail": "El pago Lightning falló.",
   "error.slow": "Ve más despacio un momento, luego prueba.",
   "error.maint":
-    "El manantial está en mantenimiento. Las rachas están congeladas. Vuelve en un día o dos.",
+    "El manantial está en mantenimiento. Las rachas están congeladas. Vuelve pronto.",
   "xmas.kicker": "Luces de invierno",
   "xmas.body": "Bebe tres días seguidos para ganar una insignia de vela.",
   "xmas.mark": "Insignia de vela",
@@ -763,7 +760,7 @@ const es: Dict = {
     "Del 1 al 25 de diciembre, tres tragos en días UTC consecutivos encienden una insignia de vela junto a ese nombre. Un trago ya tomado cuenta para los tres. Uno no basta. Rellenar el manantial no la da, ni sube el sorbo ni las probabilidades del jackpot. Las invitaciones también hacen crecer el relleno final. Cada primer trago pagado a través de un enlace de invitación suma a un contador compartido. El 25 de diciembre el guardián rellena el manantial con 10.000 sats, más 3.000 por cada diez personas invitadas, hasta 70.000. El contador es un recuento público, no un pago. La vela se queda después del evento.",
 };
 
-const TABLES: Record<Lang, Dict> = { en, es, ms };
+const TABLES: Record<Lang, Dict> = { en, es, ms, de, sv };
 
 const ERROR_EN: Record<string, string> = {
   "That Lightning address already drank today.": "error.alreadyDrank",
@@ -798,8 +795,7 @@ const ERROR_EN: Record<string, string> = {
     "error.paySlow",
   "Lightning payment failed.": "error.payFail",
   "Slow down a moment, then try again.": "error.slow",
-  "The spring is under maintenance. Streaks are frozen. Come back in a day or two.":
-    "error.maint",
+  "The spring is under maintenance. Streaks are frozen. Come back soon.": "error.maint",
   "Could not reach the fountain. Try again.": "error.reach",
 };
 
@@ -816,6 +812,8 @@ export function fill(template: string, vars: Record<string, string | number>): s
 export function localeFor(lang: Lang): string {
   if (lang === "es") return "es-ES";
   if (lang === "ms") return "ms-MY";
+  if (lang === "de") return "de-DE";
+  if (lang === "sv") return "sv-SE";
   return "en-US";
 }
 

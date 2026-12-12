@@ -406,15 +406,11 @@ export function Leaderboard({
         </ol>
       )}
 
-      {tab === "basin" ? null : (
-        <p className="mt-4 text-xs leading-normal text-subtle">
-          {tab === "guides"
-            ? t("guides.legend")
-            : maintenance
-              ? t("board.frozen")
-              : t("board.legend")}
-        </p>
-      )}
+      {/* Tier ranges (shrimp to whale, drop to flood, scout to cartographer)
+          live in the FAQ only. */}
+      {maintenance && (tab === "sats" || tab === "streak") ? (
+        <p className="mt-4 text-xs leading-normal text-subtle">{t("board.frozen")}</p>
+      ) : null}
     </section>
   );
 }

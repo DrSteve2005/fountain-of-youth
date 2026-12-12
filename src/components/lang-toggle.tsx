@@ -8,11 +8,13 @@ const LANGS: { code: Lang; label: string }[] = [
   { code: "en", label: "English" },
   { code: "es", label: "Español" },
   { code: "ms", label: "Bahasa Melayu" },
+  { code: "de", label: "Deutsch" },
+  { code: "sv", label: "Svenska" },
 ];
 
 /**
  * Language picker collapsed to one small button in the header. Shows the
- * current code next to a globe; the three choices open on tap.
+ * current code next to a globe; the choices open on tap.
  */
 export function LangToggle({ className }: { className?: string }) {
   const { lang, setLang, t } = useI18n();

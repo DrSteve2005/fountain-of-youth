@@ -82,6 +82,94 @@ does not lower `balance_sats` to match a wallet holding less than the pot. The
 keeper's refresh button still does, with a person watching. Unattended, one bad
 probe reading zero would shrink the pot for good.
 
+## Upgrading to 1.7.6
+
+Run migration `0034` before deploying; `npm run build` applies it when
+`DATABASE_URL` is set. It is one additive `add column if not exists` on
+`faucet_drinkers` — no `DROP`, no `DELETE`, no `UPDATE`. Boot runs the same DDL
+in `ensureStreakSchema`, so the column exists whichever lands first. No
+backfill: `streak_restored_at` is null for every drinker until the keeper
+restores one, and `greatest()` ignores nulls, so every streak reads exactly as
+before.
+
+## [1.7.6] - 2026-12-12
+
+German and Swedish, a translation tab on the feedback page, and a keeper streak
+restore. One migration. No change to pours, bands, odds, the jackpot, limits, badges or
+the basin, and no change to any streak the keeper does not touch.
+
+### Added
+- German (`de`) as a fourth site language: `lib/copy-de.ts`, every key, with
+  the same placeholders as English (checked key by key). Informal "du", as
+  German wallets use. Fixed terms are listed at the top of the file so later
+  edits keep one voice; the guide tiers avoid "Führer". `Lang` gains `"de"`,
+  `localeFor` returns `de-DE`, `readStoredLang` accepts a stored `de` and picks
+  German for a browser set to German, and the toggle lists "Deutsch".
+- Swedish (`sv`) as a fifth: `lib/copy-sv.ts`, every key, same placeholder
+  check. Swedish groups digits and sets percent with a non-breaking space
+  (`1\u00a0000`, `25\u00a0%`) so a number never wraps across lines. `localeFor`
+  returns `sv-SE`, a browser set to Swedish gets it, the toggle lists "Svenska".
+- "Translation" topic on `/feedback`, between Idea and Other. It swaps the
+  message placeholder for a prompt asking which language, which text and what
+  it should say, and the mail subject carries the language the sender was
+  reading in (`Fountain: translation (de)`).
+- "Restore a streak" in the keeper panel (`components/keeper-streak-restore.tsx`,
+  under the watch). The keeper looks a drinker up by Lightning address or board
+  nickname, sees the mask, the live streak, the stored run, the longest paid run
+  on record and the last paid day, then sets the run. Two steps so a typo
+  restores nobody.
+- `findStreakDrinker` (read only) and `restoreStreak`, both behind
+  `keeperGate`. The address is hashed exactly as `claimSats` hashes it
+  (`dest:` + trimmed, lower-cased), so the keeper never handles a hash. A
+  nickname search matches `username` only. A drinker with no row is refused;
+  this does not create drinkers.
+- `faucet_drinkers.streak_restored_at` (migration `0034`).
+- `streakRestoreTarget`, `streakRestoreDays` and `STREAK_RESTORE_MAX` (365) in
+  `faucet.ts`, with tests in `faucet-streak.test.ts`.
+
+### Changed
+- The `/feedback` date comes from `feedback.updated` in each language instead of
+  a hard-coded English string. `APP_VERSION` is `1.7.6`.
+- FAQ language answer (`faq.lang.body`) lists German and Swedish in all five
+  languages, and
+  `faq.updated` moves to 12 December.
+- Maintenance copy in all five languages (`maint.body`, `faq.maint.title`,
+  `faq.maint.body`, `error.maint`). "The keeper is moving Lightning" read as
+  money being moved; it now says the keeper has closed the spring to work on
+  it, and the FAQ names the two usual reasons (a site update, a fix to the
+  Lightning connection). "A day or two" is gone: a fix takes as long as it
+  takes. The server's maintenance refusal changes with it ("Come back soon."),
+  in `createChallenge`, `claimSats` and `createPublicTip`, and `ERROR_EN` maps the new
+  string, so a closed spring still reads in the visitor's language.
+- The tier ranges under the boards are gone (`board.legend`, `basin.legend`,
+  `guides.legend`, removed from every language). Shrimp to whale and the guide
+  tiers were already in the FAQ (`faq.animals.body`, `faq.guide.body`, which
+  also says the badge pays no extra sats); drop to flood was not, so
+  `faq.fill.body` now carries it. While the spring is in maintenance the
+  Leaderboard and Streaks tabs still say streaks are frozen (`board.frozen`, now
+  that sentence alone).
+- Malay had no `faq.fees.*` keys and fell back to English for "Does the keeper
+  skim?". It now has its own.
+- Phoenix FAQ answer: `bc1….` (ellipsis then full stop) reads `(bc1…).` in
+  Spanish, Malay and German.
+- Every query that reads `last_paid_at` for a streak now reads
+  `greatest(<last paid pour>, streak_restored_at)`: `holdStreakForCap`,
+  `creditReconciledPour`, all three boards in `readBoards`, `lookupDrinker` and
+  `claimSats`. `trustedLastDrink` refuses a `last_drink_utc` that runs ahead of
+  the last paid pour across open days, which is what stops a dry-day press from
+  reviving a dead streak. The same check would undo a restore on the next
+  drink. Reading the restore day as a paid day is the narrow exception;
+  nothing else moves `streak_restored_at`.
+- A restore writes `last_drink_utc` = today, the same as a held streak, and
+  `streak_restored_at` = yesterday (today if the drinker already has a paid pour
+  today). The run shows on the board at once, a pour today carries it to N + 1
+  through the existing held-today branch in `claimSats`, and a drinker restored
+  late in the UTC day still has all of tomorrow.
+
+### Not changed
+- Totals, drink counts, grace tokens and badges. Winter Lights and the Haunting
+  are recomputed from `faucet_claims` and still count real paid days only.
+
 ## [1.7.5] - 2026-12-10
 
 Icons and badge colour. No migration. No change to pours, bands, odds, the

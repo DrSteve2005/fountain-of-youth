@@ -11,6 +11,7 @@ import { FillSheet } from "@/components/fill-sheet";
 import { FundCard } from "@/components/fund-card";
 import { KeeperGate } from "@/components/keeper-gate";
 import { KeeperWatch } from "@/components/keeper-watch";
+import { KeeperStreakRestore } from "@/components/keeper-streak-restore";
 import { LangToggle } from "@/components/lang-toggle";
 import { Leaderboard, JackOLantern } from "@/components/leaderboard";
 import { RecentDrips } from "@/components/recent-drips";
@@ -859,6 +860,9 @@ function Home() {
               forgiving={forgivingTag}
               onForgive={(tag) => forgiveLineMutation.mutate(tag)}
             />
+            <div className="mt-4">
+              <KeeperStreakRestore keeperToken={keeperToken} />
+            </div>
           </div>
         ) : null}
 
