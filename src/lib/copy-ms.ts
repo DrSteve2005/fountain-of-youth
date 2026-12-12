@@ -27,7 +27,7 @@ export const ms: Dict = {
   "well.tap": "Ketik air pancut untuk mengisi",
   "maint.title": "Dalam penyelenggaraan",
   "maint.body":
-    "Penjaga sedang memindahkan Lightning. Minum dan isi dijeda selama sehari dua. Rentetan anda dibekukan — ia tidak akan putus semasa mata air ditutup.",
+    "Penjaga telah menutup mata air untuk menyelenggaranya. Minum dan isi dijeda sehingga ia dibuka semula. Rentetan anda dibekukan — ia tidak akan putus semasa mata air ditutup.",
   "stats.spring": "Dalam mata air",
   "stats.poured": "Dituang",
   "stats.drips": "Titisan",
@@ -157,7 +157,7 @@ export const ms: Dict = {
     "Jika telefon rosak, adakah anda masih boleh mencapai syiling anda? Jika tidak, betulkan sebelum simpanan bertambah.",
   "faq.phoenix.title": "Saya guna Phoenix",
   "faq.phoenix.body":
-    "Dalam Phoenix: Receive → Lightning address (atau LNURL). Salin rentetan gaya name@phoenixwallet.me. Bukan invois bolt11. Bukan alamat on-chain bc1…. Bukan QR invois dengan jumlah tetap. Phoenix mesti cukup dalam talian untuk menyelesaikan. Jika tuangan gagal, tunggu dan minum semula selepas tempoh tunggu — anda tidak dikira minum kali kedua hari itu melainkan sats benar-benar sampai.",
+    "Dalam Phoenix: Receive → Lightning address (atau LNURL). Salin rentetan gaya name@phoenixwallet.me. Bukan invois bolt11. Bukan alamat on-chain (bc1…). Bukan QR invois dengan jumlah tetap. Phoenix mesti cukup dalam talian untuk menyelesaikan. Jika tuangan gagal, tunggu dan minum semula selepas tempoh tunggu — anda tidak dikira minum kali kedua hari itu melainkan sats benar-benar sampai.",
   "faq.wallets.title": "Dompet apa yang berfungsi?",
   "faq.wallets.body":
     "Mana-mana dompet yang memberi alamat Lightning: Phoenix, Wallet of Satoshi, Alby, Zeus, Blink, Muun (alamat Lightning jika ditawarkan), dan kebanyakan yang lain. Alamat Bitcoin on-chain tidak boleh dibayar.",
@@ -169,7 +169,7 @@ export const ms: Dict = {
     "Jumlah sats berbayar sepanjang hayat pada alamat berhash itu. Bawah 1,000 ialah udang. 1,000–4,999 ialah ikan. 5,000–9,999 ialah ikan lumba-lumba. 10,000+ ialah paus. Ia tahap, bukan hadiah.",
   "faq.fill.title": "Bagaimana mengisi mata air?",
   "faq.fill.body":
-    "Ketik air pancut. Tampal alamat Lightning anda (untuk had harian), pilih jumlah, bayar invois. Minimum 100 sats. Maksimum 10,000 sats. Satu alamat setiap 24 jam. 100% untuk tuangan. Isian berbayar disenaraikan di bawah kolam.",
+    "Ketik air pancut. Tampal alamat Lightning anda (untuk had harian), pilih jumlah, bayar invois. Minimum 100 sats. Maksimum 10,000 sats. Satu alamat setiap 24 jam. 100% untuk tuangan. Isian berbayar disenaraikan di bawah kolam mengikut jumlah yang diisi: Titis bawah 1,000 sats, Sungai 1,000–4,999, Banjir 5,000 ke atas.",
   "faq.cap.title": "Mengapa ada had?",
   "faq.cap.body":
     "Ini mata air awam yang kecil, bukan kempen derma dan bukan tempat mengaburkan wang. Mengisi tidak membeli minuman tambahan atau peluang lebih baik. Ia meletakkan alamat bertopeng anda di bawah kolam.",
@@ -202,15 +202,11 @@ export const ms: Dict = {
   "guides.body": "Siapa yang membawa paling ramai orang ke mata air. Minuman berbayar pertama sahaja.",
   "guides.empty":
     "Belum ada jemputan. Selepas tuangan pertama anda, pautan anda ada pada kad minuman.",
-  "guides.legend":
-    "Peninjau 1 · Pemandu 3 · Perintis 10 · Kartografer 21. Lencana sahaja, tiada sats tambahan.",
   "guides.count": "{n} dijemput",
   "guides.countOne": "1 dijemput",
   "board.empty": "Belum ada peminum berbayar. Tuangan pertama memulakan rentetan.",
   "board.frozen":
-    "Rentetan dibekukan semasa mata air dalam penyelenggaraan. Udang bawah 1,000 · Ikan 1,000–4,999 · Lumba-lumba 5,000–9,999 · Paus 10,000+.",
-  "board.legend":
-    "Udang bawah 1,000 · Ikan 1,000–4,999 · Lumba-lumba 5,000–9,999 · Paus 10,000+.",
+    "Rentetan dibekukan semasa mata air dalam penyelenggaraan.",
   "animal.shrimp": "Udang",
   "animal.fish": "Ikan",
   "animal.dolphin": "Lumba-lumba",
@@ -222,7 +218,6 @@ export const ms: Dict = {
   "basin.tab": "Kolam",
   "basin.body": "Siapa yang mengisi mata air. Disenaraikan. Tiada minuman tambahan, tiada peluang lebih baik.",
   "basin.empty": "Belum ada isian. Invois berbayar pertama disenaraikan di sini.",
-  "basin.legend": "Titis bawah 1,000 · Sungai 1,000–4,999 · Banjir 5,000+. 100% untuk tuangan.",
   "how.aimTitle": "Sasar",
   "how.aimBody":
     "Masukkan alamat Lightning seperti name@walletofsatoshi.com atau you@getalby.com.",
@@ -245,11 +240,14 @@ export const ms: Dict = {
     "Beritahu penjaga jika sesuatu rosak, jika jiran terkunci keluar, atau jika anda ada idea. Ini tidak membuat akaun. Ia membuka aplikasi mel anda kepada",
   "feedback.warn": "Jangan hantar seed, rentetan NWC, atau frasa penjaga.",
   "feedback.write": "Tulis",
+  "feedback.updated": "12 Disember 2026",
   "feedback.bug": "Pepijat",
   "feedback.idea": "Idea",
+  "feedback.translation": "Terjemahan",
   "feedback.other": "Lain-lain",
   "feedback.message": "Mesej",
   "feedback.placeholder": "Apa yang penjaga patut tahu?",
+  "feedback.translationHint": "Bahasa apa, teks mana, dan apa yang sepatutnya ditulis?",
   "feedback.send": "Buka mel",
   "nav.privacy": "Privasi",
   "nav.terms": "Terma",
@@ -297,10 +295,14 @@ export const ms: Dict = {
   "faq.guide.title": "Apa itu lencana Pemandu?",
   "faq.guide.body":
     "Selepas minuman berbayar pertama anda, kad minuman menunjukkan pautan jemputan anda. Apabila seseorang mengambil minuman berbayar pertamanya melalui pautan itu, dia dikira untuk anda. Peninjau pada 1, Pemandu pada 3, Perintis pada 10, Kartografer pada 21. Ia lencana sahaja: tiada sats tambahan, tiada peluang lebih baik. Setiap orang dikira sekali, untuk seorang pemandu. Alamat yang sudah minum tidak dikira, begitu juga minuman daripada sambungan yang pernah anda gunakan untuk minum sendiri. Pautan membawa kod rawak, bukan alamat anda. Tiada akaun.",
-  "faq.updated": "30 November 2026",
-  "faq.maint.title": "Mata air menyatakan penyelenggaraan",
+  "faq.updated": "12 Disember 2026",
+  "faq.fees.title": "Adakah penjaga mengambil bahagian?",
+  "faq.fees.body":
+    "Tidak. Setiap sat dalam mata air datang daripada isian dan simpanan penjaga sendiri, dan setiap sat yang keluar pergi kepada orang yang minum. Menghantar melalui Lightning dikenakan yuran penghalaan di atas setiap tuangan, dan mata air yang membayarnya. Yuran itu ditolak daripada mata air sebaik sahaja ia berlaku, jadi jumlahnya sentiasa sepadan dengan dompet di belakangnya. Tiada apa yang ditahan. Kod pembayaran adalah sumber terbuka.",
+  "faq.fees.total": "Yuran penghalaan yang dibayar setakat ini: {sats}.",
+  "faq.maint.title": "Kenapa mata air ditutup?",
   "faq.maint.body":
-    "Penjaga sedang memindahkan dompet Lightning. Minum dan isi dijeda. Rentetan dibekukan pada hari-hari itu — anda tidak akan kehilangan sehari kerana perigi ditutup.",
+    "Penjaga menutup mata air semasa menyelenggaranya, untuk mengemas kini laman atau membaiki sambungan Lightning yang membayar tuangan. Minum dan isi dijeda sehingga ia dibuka semula. Rentetan dibekukan pada hari-hari itu, jadi anda tidak akan kehilangan sehari kerana mata air ditutup.",
   "faq.what.title": "Apa ini?",
   "faq.what.body":
     "Mata air Lightning awam. Tampal alamat, minum satu tuangan sats rawak. Tiada akaun. Pot diisi oleh penjaga dan tip. 100% tip kembali ke dalam tuangan.",
@@ -324,7 +326,7 @@ export const ms: Dict = {
     "Boleh. Lencana langsung kecil: iframe /embed, atau ambil /api/pot untuk JSON. Tiada kunci. Nombornya sudah ada di halaman utama.",
   "faq.lang.title": "Bahasa / language",
   "faq.lang.body":
-    "Bahasa Inggeris, Sepanyol atau Melayu. Suisnya ada di pengepala. Ia kekal pada peranti ini.",
+    "Bahasa Inggeris, Sepanyol, Melayu, Jerman atau Sweden. Suisnya ada di pengepala. Ia kekal pada peranti ini.",
   "error.alreadyDrank": "Alamat Lightning itu sudah minum hari ini.",
   "error.ipCap":
     "Sambungan ini sudah menuang cukup hari ini. Wi‑Fi kongsi mendapat dua minuman sehari.",
@@ -360,7 +362,7 @@ export const ms: Dict = {
   "error.payFail": "Pembayaran Lightning gagal.",
   "error.slow": "Perlahan sebentar, kemudian cuba lagi.",
   "error.maint":
-    "Mata air dalam penyelenggaraan. Rentetan dibekukan. Kembali dalam sehari dua.",
+    "Mata air dalam penyelenggaraan. Rentetan dibekukan. Kembali semula tidak lama lagi.",
   "xmas.kicker": "Lampu musim sejuk",
   "xmas.body":
     "Minum tiga hari berturut-turut untuk memperoleh lencana lilin.",

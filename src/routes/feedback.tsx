@@ -13,18 +13,22 @@ export const Route = createFileRoute("/feedback")({
   }),
 });
 
-const TOPICS = ["bug", "idea", "other"] as const;
+const TOPICS = ["bug", "idea", "translation", "other"] as const;
 
 function FeedbackPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [topic, setTopic] = useState<(typeof TOPICS)[number]>("idea");
   const [body, setBody] = useState("");
 
   const mailto = useMemo(() => {
-    const subject = encodeURIComponent(`Fountain: ${topic}`);
+    // A translation note names the language the sender was reading in, so the
+    // keeper knows which file it is about without asking.
+    const subject = encodeURIComponent(
+      topic === "translation" ? `Fountain: translation (${lang})` : `Fountain: ${topic}`,
+    );
     const text = encodeURIComponent(body.trim());
     return `mailto:${FEEDBACK_EMAIL}?subject=${subject}${text ? `&body=${text}` : ""}`;
-  }, [topic, body]);
+  }, [topic, body, lang]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -35,7 +39,7 @@ function FeedbackPage() {
     <LegalPage
       kicker={`v${APP_VERSION}`}
       title={t("nav.feedback")}
-      updated="17 October 2026"
+      updated={t("feedback.updated")}
     >
       <p>
         {t("feedback.lead")}{" "}
@@ -76,7 +80,11 @@ function FeedbackPage() {
               onChange={(e) => setBody(e.target.value)}
               rows={7}
               maxLength={2000}
-              placeholder={t("feedback.placeholder")}
+              placeholder={
+                topic === "translation"
+                  ? t("feedback.translationHint")
+                  : t("feedback.placeholder")
+              }
               className={cn(
                 "flex min-h-32 w-full rounded-md bg-bg px-3 py-2 text-sm text-fg",
                 "shadow-[var(--shadow-border)] outline-none",

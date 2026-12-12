@@ -120,7 +120,6 @@ export function Donorboard({
           ))}
         </ol>
       )}
-      <p className="mt-4 text-xs leading-normal text-subtle">{t("basin.legend")}</p>
     </>
   );
   if (bare) return list;

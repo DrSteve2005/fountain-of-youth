@@ -22,6 +22,8 @@ import {
   payoutBoostPct,
   pourSchedule,
   shouldBackfillGrace,
+  streakRestoreDays,
+  streakRestoreTarget,
   withDryFreeze,
   type StreakFreeze,
 } from "./faucet.ts";
@@ -491,5 +493,88 @@ describe("pour schedule", () => {
     assert.ok(jackpotChance(50, 10_000) <= 0.05 * 1.5);
     assert.ok(jackpotChance(50, 10_000) > jackpotChance(0, 10_000));
     assert.ok(jackpotChance(50, 1_000_000) <= jackpotChance(0, 1_000_000) * 1.5);
+  });
+});
+
+describe("keeper streak restore", () => {
+  it("reads an address the way a pour hashes it, and a nickname with or without @", () => {
+    assert.deepEqual(streakRestoreTarget("  Alice@Wallet.com "), {
+      kind: "address",
+      norm: "alice@wallet.com",
+    });
+    assert.deepEqual(streakRestoreTarget("@Satoshi_21"), {
+      kind: "name",
+      name: "satoshi_21",
+    });
+    assert.deepEqual(streakRestoreTarget("satoshi_21"), {
+      kind: "name",
+      name: "satoshi_21",
+    });
+    assert.equal(streakRestoreTarget("x"), null);
+    assert.equal(streakRestoreTarget("not an address!"), null);
+  });
+
+  it("writes today as the last drink and yesterday as the restore day", () => {
+    assert.deepEqual(streakRestoreDays("2026-12-01", noon("2026-12-12")), {
+      lastDrink: "2026-12-12",
+      restoredAt: "2026-12-11",
+    });
+    assert.deepEqual(streakRestoreDays(null, noon("2026-12-12")), {
+      lastDrink: "2026-12-12",
+      restoredAt: "2026-12-11",
+    });
+    assert.deepEqual(streakRestoreDays("2026-12-12", noon("2026-12-12")), {
+      lastDrink: "2026-12-12",
+      restoredAt: "2026-12-12",
+    });
+  });
+
+  // What claimSats does with a row the restore wrote. last_paid_at there is the
+  // later of the real last paid pour and streak_restored_at.
+  function nextPour(
+    stored: number,
+    lastDrink: string,
+    lastPaid: string,
+    now: Date,
+  ): number {
+    let anchor = trustedLastDrink(lastDrink, lastPaid);
+    const pourDay = now.toISOString().slice(0, 10);
+    if (anchor === pourDay && lastPaid !== pourDay && lastDrink === pourDay) {
+      anchor = "2026-12-11";
+    }
+    return applyStreakDrink(stored, anchor, false, now).streak;
+  }
+
+  it("shows the run at once and a pour today carries it on", () => {
+    const now = noon("2026-12-12");
+    const days = streakRestoreDays("2026-12-01", now);
+    const anchor = trustedLastDrink(days.lastDrink, days.restoredAt);
+    assert.equal(liveStreak(12, anchor, now), 12);
+    assert.equal(nextPour(12, days.lastDrink, days.restoredAt, now), 13);
+  });
+
+  it("gives them all of tomorrow when restored late", () => {
+    const days = streakRestoreDays("2026-12-01", new Date("2026-12-12T23:50:00.000Z"));
+    const tomorrow = noon("2026-12-13");
+    const anchor = trustedLastDrink(days.lastDrink, days.restoredAt);
+    assert.equal(liveStreak(12, anchor, tomorrow), 12);
+    assert.equal(applyStreakDrink(12, anchor, false, tomorrow).streak, 13);
+    assert.equal(liveStreak(12, anchor, noon("2026-12-14")), 0);
+  });
+
+  it("would be undone without streak_restored_at, which is why it exists", () => {
+    const now = noon("2026-12-12");
+    const days = streakRestoreDays("2026-12-01", now);
+    const anchor = trustedLastDrink(days.lastDrink, "2026-12-01");
+    assert.equal(liveStreak(12, anchor, now), 0);
+    assert.equal(applyStreakDrink(12, anchor, false, now).streak, 1);
+  });
+
+  it("keeps the run when they already poured today, and grows it tomorrow", () => {
+    const today = noon("2026-12-12");
+    const days = streakRestoreDays("2026-12-12", today);
+    const anchor = trustedLastDrink(days.lastDrink, days.restoredAt);
+    assert.equal(liveStreak(12, anchor, today), 12);
+    assert.equal(applyStreakDrink(12, anchor, false, noon("2026-12-13")).streak, 13);
   });
 });
