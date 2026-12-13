@@ -844,7 +844,10 @@ async function backfillGraceOnce(sql: Sql): Promise<void> {
   )[0];
   if (Boolean(flagged?.grace_backfilled)) return;
 
-  const { freeze } = await loadFreeze(sql);
+  // readFreeze, not loadFreeze: this runs inside ensureSchemaOnce, and
+  // loadFreeze awaits ensureSchemaOnce, so it would wait on itself forever.
+  // Production flipped this flag long ago; a fresh clone used to hang here.
+  const { freeze } = await readFreeze(sql);
   const now = new Date();
   const rows = await sql<{
     destination_hash: string;
@@ -1105,6 +1108,7 @@ async function creditPublicTip(
     await recordDonor(sql, claimed.dest_hash, claimed.dest_mask, credit);
   }
   await syncSpringFromPool(sql);
+  bustReadCache();
   return credit;
 }
 
@@ -2016,6 +2020,13 @@ async function loadFreeze(
   sql: Sql,
 ): Promise<{ maintenance: boolean; freeze: StreakFreeze }> {
   await ensureSchemaOnce(sql);
+  return readFreeze(sql);
+}
+
+/** loadFreeze without the schema guard, for code that runs inside the guard. */
+async function readFreeze(
+  sql: Sql,
+): Promise<{ maintenance: boolean; freeze: StreakFreeze }> {
   const row = (
     await sql<{
       maintenance: boolean;
@@ -2112,6 +2123,84 @@ function retryMs(createdAt: Date | string, windowMs: number): number {
   return Math.max(0, windowMs - (Date.now() - then));
 }
 
+const STREAK_BOARD_SIZE = 10;
+const STREAK_PAGE = 20;
+
+/**
+ * Short shared copies of the public readings.
+ *
+ * Every open home page asks for the whole state on a timer, and each ask used
+ * to go to Neon. The Free plan meters what the database sends back (5 GB a
+ * month), so the bill grew with how many people had the page open, not with
+ * anything that changed. Now a server instance reads the database at most once
+ * per window and gives everyone inside it the same answer; callers that arrive
+ * while a read is running share that read. Vercel's Fluid compute serves many
+ * requests from one instance, so in practice this is about one read per window
+ * for the whole site, however many people are watching.
+ *
+ * Nothing that pays out or decides anything reads these copies: claimSats and
+ * the fill paths read the database themselves. A cached figure can only be
+ * one window behind on screen, never the reason a pour is sized or allowed.
+ *
+ * Write paths on this instance call bustReadCache() so the person who just
+ * poured or filled sees it on their next refresh. A read that fails is not
+ * kept, and a read that started before a bust is not stored, so a write is
+ * never hidden behind an answer taken before it.
+ */
+const STATE_TTL_MS = 30_000;
+const BOARDS_TTL_MS = 120_000;
+const POT_TTL_MS = 30_000;
+
+type ReadSlot = { at: number; value?: unknown; inflight?: Promise<unknown> };
+
+const readCacheRef = globalThis as typeof globalThis & {
+  __fountainReadCache__?: { gen: number; slots: Map<string, ReadSlot> };
+};
+
+function readCache(): { gen: number; slots: Map<string, ReadSlot> } {
+  readCacheRef.__fountainReadCache__ ??= { gen: 0, slots: new Map() };
+  return readCacheRef.__fountainReadCache__;
+}
+
+function bustReadCache(): void {
+  const cache = readCache();
+  cache.gen += 1;
+  cache.slots.clear();
+}
+
+async function cachedRead<T>(
+  key: string,
+  ttlMs: number,
+  load: () => Promise<T>,
+): Promise<T> {
+  const cache = readCache();
+  const slot = cache.slots.get(key);
+  if (slot?.inflight) return slot.inflight as Promise<T>;
+  if (slot && Date.now() - slot.at < ttlMs) return slot.value as T;
+  const gen = cache.gen;
+  const inflight = load();
+  cache.slots.set(key, { at: 0, inflight });
+  try {
+    const value = await inflight;
+    if (cache.gen === gen) cache.slots.set(key, { at: Date.now(), value });
+    return value;
+  } catch (err) {
+    if (cache.slots.get(key)?.inflight === inflight) cache.slots.delete(key);
+    throw err;
+  }
+}
+
+/** Pour-confirmed results drop the cached readings so the pourer sees it next refresh. */
+function bustAfterPour<A, R extends { ok: boolean }>(
+  handler: (args: A) => Promise<R>,
+): (args: A) => Promise<R> {
+  return async (args) => {
+    const result = await handler(args);
+    if (result.ok) bustReadCache();
+    return result;
+  };
+}
+
 async function readBoards(
   sql: Sql,
   freeze?: StreakFreeze | null,
@@ -2134,20 +2223,36 @@ async function readBoards(
     order by total_sats desc, drink_count desc
     limit 12
   `;
-  const byStreak = await sql<DrinkerRow>`
-    select destination_mask, username, total_sats, drink_count, current_streak, last_drink_utc,
-           is_legacy, legacy_rank, is_pour_500, is_pour_1000, grace_token, is_hallow, is_xmas,
-           greatest(
-             (select max(c.created_at) from faucet_claims c
-               where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash),
-             faucet_drinkers.streak_restored_at) as last_paid_at,
-           (select count(*)::int from faucet_referrals r
-             where r.referrer_hash = faucet_drinkers.destination_hash) as referral_count
-    from faucet_drinkers
-    where current_streak > 0
-      and last_drink_utc >= ${streakBoardSince(new Date(), freeze)}
-    order by current_streak desc, total_sats desc
-  `;
+  // The board shows ten live streaks. This used to read every drinker with a
+  // recent streak, on every poll, and throw all but ten away: with a few
+  // hundred regulars that was most of what the database sent per page load.
+  // liveStreak returns either the stored current_streak or 0, so the SQL order
+  // below is already the board's order and rows can only drop out. Reading a
+  // page at a time until ten are live gives exactly the same board.
+  const streakSince = streakBoardSince(new Date(), freeze);
+  const liveStreaks: LeaderEntry[] = [];
+  for (let offset = 0; liveStreaks.length < STREAK_BOARD_SIZE; offset += STREAK_PAGE) {
+    const page = await sql<DrinkerRow>`
+      select destination_mask, username, total_sats, drink_count, current_streak, last_drink_utc,
+             is_legacy, legacy_rank, is_pour_500, is_pour_1000, grace_token, is_hallow, is_xmas,
+             greatest(
+               (select max(c.created_at) from faucet_claims c
+                 where c.paid = true and c.destination_hash = faucet_drinkers.destination_hash),
+               faucet_drinkers.streak_restored_at) as last_paid_at,
+             (select count(*)::int from faucet_referrals r
+               where r.referrer_hash = faucet_drinkers.destination_hash) as referral_count
+      from faucet_drinkers
+      where current_streak > 0
+        and last_drink_utc >= ${streakSince}
+      order by current_streak desc, total_sats desc, destination_hash
+      limit ${STREAK_PAGE} offset ${offset}
+    `;
+    for (const row of page) {
+      const entry = toLeader(row, freeze);
+      if (entry.streak > 0) liveStreaks.push(entry);
+    }
+    if (page.length < STREAK_PAGE) break;
+  }
   // Ties go to whoever reached the count first.
   const byGuides = await sql<DrinkerRow>`
     select d.destination_mask, d.username, d.total_sats, d.drink_count, d.current_streak,
@@ -2170,11 +2275,9 @@ async function readBoards(
   `;
   return {
     boardSats: bySats.map((row) => toLeader(row, freeze)),
-    boardStreak: byStreak
-      .map((row) => toLeader(row, freeze))
-      .filter((row) => row.streak > 0)
+    boardStreak: liveStreaks
       .sort((a, b) => b.streak - a.streak || b.totalSats - a.totalSats)
-      .slice(0, 10),
+      .slice(0, STREAK_BOARD_SIZE),
     boardGuides: byGuides.map((row) => toLeader(row, freeze)),
   };
 }
@@ -2305,8 +2408,27 @@ async function readPool(): Promise<FaucetState> {
     where paid = true
   `;
   const { freeze, maintenance } = await loadFreeze(sql);
-  const boards = await readBoards(sql, freeze);
-  const boardDonors = await readDonors(sql);
+  // Leaderboards move slowly and are the heaviest part of the page, so they
+  // keep a longer window than the pot and the recent pours.
+  const slow = await cachedRead("boards", BOARDS_TTL_MS, async () => ({
+    boards: await readBoards(sql, freeze),
+    boardDonors: await readDonors(sql),
+    pour500Awarded: Boolean(
+      (
+        await sql<{ n: number }>`
+        select count(*)::int as n from faucet_drinkers where is_pour_500 = true
+      `
+      )[0]?.n,
+    ),
+    pour1000Awarded: Boolean(
+      (
+        await sql<{ n: number }>`
+        select count(*)::int as n from faucet_drinkers where is_pour_1000 = true
+      `
+      )[0]?.n,
+    ),
+  }));
+  const { boards, boardDonors } = slow;
   const recentFills = await readRecentFills(sql);
 
   const dayPaid = await todayPaidSats(sql);
@@ -2331,20 +2453,8 @@ async function readPool(): Promise<FaucetState> {
       LEGACY_LIMIT,
       Math.max(0, Number(pool.legacy_awarded ?? 0)),
     ),
-    pour500Awarded: Boolean(
-      (
-        await sql<{ n: number }>`
-        select count(*)::int as n from faucet_drinkers where is_pour_500 = true
-      `
-      )[0]?.n,
-    ),
-    pour1000Awarded: Boolean(
-      (
-        await sql<{ n: number }>`
-        select count(*)::int as n from faucet_drinkers where is_pour_1000 = true
-      `
-      )[0]?.n,
-    ),
+    pour500Awarded: slow.pour500Awarded,
+    pour1000Awarded: slow.pour1000Awarded,
     maintenance,
     hallowOpen: isHallowSeason(),
     xmasOpen: isXmasSeason(),
@@ -2354,7 +2464,7 @@ async function readPool(): Promise<FaucetState> {
 
 export const getFaucetState = createServerFn({ method: "GET" }).handler(
   async (): Promise<FaucetState> => {
-    return readPool();
+    return cachedRead("state", STATE_TTL_MS, readPool);
   },
 );
 
@@ -2388,54 +2498,58 @@ async function readFeeSats(sql: Sql): Promise<number> {
 /** Light public reading for the embed badge and /api/pot. No boards. */
 export async function readPublicPot(): Promise<PublicPot> {
   try {
-    const sql = await getSql();
-    await ensureSchemaOnce(sql);
-    const pools = await sql<{
-      balance_sats: number;
-      wallet_kind: string | null;
-      wallet_sats: number | null;
-      wallet_sats_at: string | Date | null;
-      maintenance: boolean | null;
-    }>`
-      select balance_sats, wallet_kind, wallet_sats, wallet_sats_at, maintenance
-      from faucet_pool
-      where id = 1
-    `;
-    const pool = pools[0];
-    if (!pool) return { ...EMPTY_POT, updatedAt: new Date().toISOString() };
-    const walletKind = asWalletKind(pool.wallet_kind);
-    const walletConnected = walletKind !== null;
-    const balance = walletConnected ? Number(pool.balance_sats) : 0;
-    const live = walletConnected
-      ? await refreshWalletIfStale(pool.wallet_sats_at ?? null)
-      : null;
-    const walletSats = live ?? Number(pool.wallet_sats ?? 0);
-    const payable =
-      walletConnected && walletSats >= MIN_CLAIM_SATS
-        ? Math.min(balance, walletSats)
-        : balance;
-    const maintenance = Boolean(pool.maintenance);
-    const sealed = !walletConnected;
-    const dry = !sealed && balance < MIN_CLAIM_SATS;
-    const paid = await sql<{ n: number }>`
-      select count(*)::int as n from faucet_claims where paid = true
-    `;
-    await ensureSchemaOnce(sql);
-    const dayPaid = await todayPaidSats(sql);
-    return {
-      balance,
-      jackpotSats:
-        walletConnected && dayPaid.jackpots < 1 ? jackpotSatsForPot(payable) : 0,
-      claimCount: Number(paid[0]?.n ?? 0),
-      flowing: !sealed && !dry && !maintenance,
-      sealed,
-      maintenance,
-      feeSats: await readFeeSats(sql),
-      updatedAt: new Date().toISOString(),
-    };
+    return await cachedRead("pot", POT_TTL_MS, loadPublicPot);
   } catch {
     return { ...EMPTY_POT, updatedAt: new Date().toISOString() };
   }
+}
+
+async function loadPublicPot(): Promise<PublicPot> {
+  const sql = await getSql();
+  await ensureSchemaOnce(sql);
+  const pools = await sql<{
+    balance_sats: number;
+    wallet_kind: string | null;
+    wallet_sats: number | null;
+    wallet_sats_at: string | Date | null;
+    maintenance: boolean | null;
+  }>`
+    select balance_sats, wallet_kind, wallet_sats, wallet_sats_at, maintenance
+    from faucet_pool
+    where id = 1
+  `;
+  const pool = pools[0];
+  if (!pool) return { ...EMPTY_POT, updatedAt: new Date().toISOString() };
+  const walletKind = asWalletKind(pool.wallet_kind);
+  const walletConnected = walletKind !== null;
+  const balance = walletConnected ? Number(pool.balance_sats) : 0;
+  const live = walletConnected
+    ? await refreshWalletIfStale(pool.wallet_sats_at ?? null)
+    : null;
+  const walletSats = live ?? Number(pool.wallet_sats ?? 0);
+  const payable =
+    walletConnected && walletSats >= MIN_CLAIM_SATS
+      ? Math.min(balance, walletSats)
+      : balance;
+  const maintenance = Boolean(pool.maintenance);
+  const sealed = !walletConnected;
+  const dry = !sealed && balance < MIN_CLAIM_SATS;
+  const paid = await sql<{ n: number }>`
+    select count(*)::int as n from faucet_claims where paid = true
+  `;
+  await ensureSchemaOnce(sql);
+  const dayPaid = await todayPaidSats(sql);
+  return {
+    balance,
+    jackpotSats:
+      walletConnected && dayPaid.jackpots < 1 ? jackpotSatsForPot(payable) : 0,
+    claimCount: Number(paid[0]?.n ?? 0),
+    flowing: !sealed && !dry && !maintenance,
+    sealed,
+    maintenance,
+    feeSats: await readFeeSats(sql),
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 export const getPublicPot = createServerFn({ method: "GET" }).handler(
@@ -2727,7 +2841,7 @@ export const claimSats = createServerFn({ method: "POST" })
       ref: z.string().max(32).optional(),
     }),
   )
-  .handler(async ({ data }): Promise<ClaimResult> => {
+  .handler(bustAfterPour(async ({ data }): Promise<ClaimResult> => {
     // Sanctions: refuse before any database work or payout.
     if (isBlockedCountry(await clientCountry())) {
       return { ok: false, error: GEO_BLOCKED_MESSAGE };
@@ -3287,7 +3401,7 @@ export const claimSats = createServerFn({ method: "POST" })
       refCode,
       invited,
     };
-  });
+  }));
 
 export const getKeeperWatch = createServerFn({ method: "POST" })
   .validator(z.object({ ...KEEPER_CREDENTIAL }))
@@ -3397,6 +3511,11 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
       limit 60
     `;
 
+    // One row per line, with its addresses gathered in SQL. This used to join
+    // every paid pour of every flagged line (up to 400 rows, a 64-character
+    // hash on each) and fold them into twelve clusters here, once a minute for
+    // as long as the keeper panel stayed open. Same clusters, same order, same
+    // eight most recent addresses each.
     const clusterRows = await sql<{
       ip_hash: string;
       addresses: number;
@@ -3405,7 +3524,7 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
       first_at: Date | string;
       last_at: Date | string;
       forgiven_at: Date | string | null;
-      destination_mask: string;
+      masks: string[] | null;
     }>`
       with spans as (
         select
@@ -3430,45 +3549,45 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
         s.first_at,
         s.last_at,
         g.forgiven_at,
-        c.destination_mask
+        m.masks
       from spans s
-      join faucet_claims c
-        on c.ip_hash = s.ip_hash
-        and c.paid = true
       left join faucet_farm_forgiven g on g.ip_hash = s.ip_hash
-      order by s.recent desc, s.addresses desc, s.pours desc, c.created_at desc
-      limit 400
+      cross join lateral (
+        select array_agg(x.destination_mask order by x.seen desc) as masks
+        from (
+          select c.destination_mask, max(c.created_at) as seen
+          from faucet_claims c
+          where c.ip_hash = s.ip_hash and c.paid = true
+          group by c.destination_mask
+          order by seen desc
+          limit 8
+        ) x
+      ) m
+      order by s.recent desc, s.addresses desc, s.pours desc, s.last_at desc
+      limit 12
     `;
     const clustered = new Map<string, WatchCluster>();
     for (const row of clusterRows) {
-      const tag = String(row.ip_hash).slice(0, 6);
-      let cluster = clustered.get(row.ip_hash);
-      if (!cluster) {
-        cluster = {
-          tag,
-          addresses: Number(row.addresses),
-          pours: Number(row.pours),
-          recent: Number(row.recent),
-          masks: [],
-          firstAt:
-            row.first_at instanceof Date
-              ? row.first_at.toISOString()
-              : new Date(row.first_at).toISOString(),
-          lastAt:
-            row.last_at instanceof Date
-              ? row.last_at.toISOString()
-              : new Date(row.last_at).toISOString(),
-          forgivenAt: row.forgiven_at
-            ? row.forgiven_at instanceof Date
-              ? row.forgiven_at.toISOString()
-              : new Date(row.forgiven_at).toISOString()
-            : null,
-        };
-        clustered.set(row.ip_hash, cluster);
-      }
-      if (cluster.masks.length < 8 && !cluster.masks.includes(row.destination_mask)) {
-        cluster.masks.push(row.destination_mask);
-      }
+      clustered.set(row.ip_hash, {
+        tag: String(row.ip_hash).slice(0, 6),
+        addresses: Number(row.addresses),
+        pours: Number(row.pours),
+        recent: Number(row.recent),
+        masks: (row.masks ?? []).slice(0, 8),
+        firstAt:
+          row.first_at instanceof Date
+            ? row.first_at.toISOString()
+            : new Date(row.first_at).toISOString(),
+        lastAt:
+          row.last_at instanceof Date
+            ? row.last_at.toISOString()
+            : new Date(row.last_at).toISOString(),
+        forgivenAt: row.forgiven_at
+          ? row.forgiven_at instanceof Date
+            ? row.forgiven_at.toISOString()
+            : new Date(row.forgiven_at).toISOString()
+          : null,
+      });
     }
 
     const todayList: WatchPour[] = todayRows.map((row) => ({
@@ -3649,6 +3768,7 @@ export const setMaintenance = createServerFn({ method: "POST" })
             streak_freeze_log = ${logJson}::jsonb
           where id = 1
         `;
+        bustReadCache();
         return { ok: true, maintenance: true };
       }
       const from = row?.streak_freeze_from ?? today;
@@ -3664,6 +3784,7 @@ export const setMaintenance = createServerFn({ method: "POST" })
           streak_freeze_log = ${logJson}::jsonb
         where id = 1
       `;
+      bustReadCache();
       return { ok: true, maintenance: false };
     },
   );
@@ -3943,6 +4064,7 @@ export const restoreStreak = createServerFn({ method: "POST" })
         `[keeper] streak restored for ${row.destination_mask}: ${before.liveStreak} -> ${data.streak}`,
       );
       const after = await viewRestoreRow(sql, row);
+      bustReadCache();
       return { ...after, before: before.liveStreak };
     },
   );
@@ -4057,6 +4179,7 @@ export const hideBasinDonor = createServerFn({ method: "POST" })
         set listed = false
         where dest_mask = ${data.mask} and is_public = true
       `;
+      bustReadCache();
       return { ok: true };
     },
   );
@@ -4183,6 +4306,7 @@ export const getWalletStatus = createServerFn({ method: "POST" })
             where id = 1 and balance_sats > ${walletSats}
           `;
             budgetSats = Math.min(budgetSats, walletSats);
+            bustReadCache();
           }
         } catch (err) {
           return { ok: false, error: publicWalletError(err, "Wallet did not answer.") };
@@ -4228,6 +4352,7 @@ export const connectWallet = createServerFn({ method: "POST" })
             : lightning.buildLnbitsBlob(data.lnbitsUrl ?? "", data.lnbitsKey ?? "");
         const walletSats = await lightning.probeWallet(blob);
         await lightning.saveWallet(blob, walletSats, !existing);
+        bustReadCache();
         const sql = await getSql();
         await syncSpringFromPool(sql);
         const budgetSats = existing ? existing.budgetSats : 0;
@@ -4261,6 +4386,7 @@ export const disconnectWallet = createServerFn({ method: "POST" })
         return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
       }
       await (await import("@/lib/lightning.server")).clearWallet();
+      bustReadCache();
       return { ok: true };
     },
   );
@@ -4403,6 +4529,7 @@ export const checkDeposit = createServerFn({ method: "POST" })
       `;
       await sql`insert into faucet_funds (amount_sats) values (${credit})`;
       await syncSpringFromPool(sql);
+      bustReadCache();
       return {
         ok: true,
         paid: true,
@@ -4681,6 +4808,7 @@ export const commitFromWallet = createServerFn({ method: "POST" })
     `;
       await sql`insert into faucet_funds (amount_sats) values (${amount})`;
       await syncSpringFromPool(sql);
+      bustReadCache();
       return {
         ok: true,
         amount,

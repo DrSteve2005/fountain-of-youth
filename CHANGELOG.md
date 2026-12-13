@@ -92,6 +92,65 @@ backfill: `streak_restored_at` is null for every drinker until the keeper
 restores one, and `greatest()` ignores nulls, so every streak reads exactly as
 before.
 
+## Upgrading to 1.7.7
+
+No migration and no schema change. Deploying is enough.
+
+## [1.7.7] - 2026-12-13
+
+Less data out of the database per page view, ahead of the 5 GB monthly
+transfer allowance on Neon's Free plan, which was 80% used by 13 December. No
+change to pours, bands, odds, the jackpot, limits, streaks, badges or the
+basin. Every figure on the page is the same; some arrive up to a minute later.
+
+Measured on a seeded copy (1,500 drinkers, 350 on a recent streak, 5,100 paid
+pours, 31 shared lines), counting the bytes the database sent back:
+
+| Read | 1.7.6 | 1.7.7 |
+| --- | --- | --- |
+| Home page state, per poll | 62.5 KB, every poll | 13.8 KB full, 5.3 KB live part only, 0 from the shared copy |
+| Keeper watch clusters, per refresh | 78 KB | 4.8 KB |
+
+### Changed
+- `getFaucetState` and `readPublicPot` go through `cachedRead`: a server
+  instance reads the database at most once per window (`STATE_TTL_MS`,
+  `POT_TTL_MS`, 30 s) and every caller inside it gets the same answer; callers
+  that arrive during a read share that read. The leaderboards, the donor basin
+  and the 500th/1000th pour flags keep a longer window (`BOARDS_TTL_MS`,
+  120 s). Under Fluid compute one instance serves many requests, so database
+  reads no longer grow with the number of open pages.
+- `bustReadCache` drops the copies after a paid pour (`claimSats`, through
+  `bustAfterPour`), a credited fill (`creditPublicTip`, `checkDeposit`,
+  `commitFromWallet`), maintenance on or off, a streak restore, hiding a basin
+  donor, a keeper refresh that lowers the pot, and connecting or disconnecting
+  the wallet. A read that started before a bust is never stored. Nothing that
+  pays out or decides a pour reads the copies.
+- Streak board: `readBoards` reads `STREAK_PAGE` (20) rows at a time, in board
+  order, until ten live streaks are found, instead of every drinker with a
+  recent streak on every poll. `liveStreak` returns the stored streak or 0, so
+  the SQL order is the board order and the result is the same board (the state
+  came back byte-identical on the seeded copy). Ties now also break on
+  `destination_hash` so pages never overlap.
+- Keeper watch clusters: one row per line with its eight latest addresses
+  gathered in SQL (`array_agg` over a lateral subquery), top twelve, instead of
+  joining every paid pour of every flagged line and folding up to 400 rows in
+  JS. Same clusters in the same order, checked against the old fold with no
+  row cap.
+- Polling: home page state every 30 s (was 12), keeper wallet status 30 s (was
+  12), keeper watch 5 min (was 1), embed badge 60 s (was 20). The
+  `QueryClient` default is no timer (was 10 s), so the keeper's blocked-fill
+  list and the FAQ fee line no longer poll; both refetch when they change.
+
+### Fixed
+- Keeper watch with a heavy line: the old 400-row cap was spent on the first
+  line's own pours, so a line with 400 or more pours was the only cluster
+  shown. All twelve show now.
+- A fresh clone hung on its first request. `backfillGraceOnce` runs inside
+  `ensureSchemaOnce` and called `loadFreeze`, which awaits `ensureSchemaOnce`,
+  so it waited on itself. It now calls `readFreeze`, the same read without the
+  guard. A spring that had already run the backfill (`grace_backfilled` on
+  `faucet_pool`) never reached that line, which is why the live site was fine.
+
 ## [1.7.6] - 2026-12-12
 
 German and Swedish, a translation tab on the feedback page, and a keeper streak

@@ -143,7 +143,9 @@ function Home() {
     queryKey: ["faucet"],
     queryFn: () => getFaucetState(),
     initialData: initial,
-    refetchInterval: 12_000,
+    // The server shares one reading for 30 s, so polling faster than this
+    // only adds function calls. A pour or fill refetches at once anyway.
+    refetchInterval: 30_000,
   });
 
   const isKeeper = keeperToken.length > 0;
@@ -152,14 +154,16 @@ function Home() {
     queryKey: ["wallet-status", "keeper"],
     queryFn: () => getWalletStatus({ data: { keeperToken } }),
     enabled: isKeeper,
-    refetchInterval: 12_000,
+    refetchInterval: 30_000,
   });
 
   const watchQuery = useQuery({
     queryKey: ["keeper-watch", "keeper"],
     queryFn: () => getKeeperWatch({ data: { keeperToken } }),
     enabled: isKeeper,
-    refetchInterval: 60_000,
+    // Fourteen days of history does not need a per-minute refresh, and every
+    // refresh is several aggregate queries over all paid pours.
+    refetchInterval: 5 * 60_000,
   });
 
   useEffect(() => {
