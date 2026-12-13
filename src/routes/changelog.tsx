@@ -10,11 +10,30 @@ export const Route = createFileRoute("/changelog")({
 
 function ChangelogPage() {
   return (
-    <LegalPage kicker="the spring" title="Changelog" updated="12 December 2026">
+    <LegalPage kicker="the spring" title="Changelog" updated="13 December 2026">
       <p>
         What changed in public. No commit noise. The fountain is still a
         fountain.
       </p>
+
+      <LegalSection title="1.7.7 — 13 December 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            Same pours, same bands, same odds, same jackpot, same limits, same
+            streaks, same badges. Nothing about what you receive has changed.
+          </li>
+          <li>
+            The page checks the spring less often, and everyone looking at it
+            shares one reading. The pot, the recent pours and the boards can
+            trail by up to a minute. The pour card still shows yours the moment
+            it lands.
+          </li>
+          <li>
+            This keeps the spring well inside its monthly database allowance,
+            so it does not go quiet before Christmas is over.
+          </li>
+        </ul>
+      </LegalSection>
 
       <LegalSection title="1.7.6 — 12 December 2026">
         <ul className="list-disc space-y-1 pl-5">

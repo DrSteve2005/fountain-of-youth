@@ -38,7 +38,7 @@ function EmbedPage() {
     queryKey: ["public-pot"],
     queryFn: () => getPublicPot(),
     initialData: initial,
-    refetchInterval: 20_000,
+    refetchInterval: 60_000,
   });
   const pot = potQuery.data ?? initial;
 

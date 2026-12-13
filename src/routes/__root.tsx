@@ -22,7 +22,10 @@ function makeQueryClient() {
     defaultOptions: {
       queries: {
         staleTime: 4_000,
-        refetchInterval: 10_000,
+        // No timer by default. Each poll is a server call and, before the
+        // server-side cache, a database read: a query that needs to stay live
+        // says so itself (the home page state, the embed badge).
+        refetchInterval: false,
         retry: 1,
       },
     },
