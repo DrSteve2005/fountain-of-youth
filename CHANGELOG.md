@@ -20,6 +20,7 @@ noted. File paths are as they were at the time of each release.
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| [1.7.9](#179---2026-12-14) | 2026-12-14 | A hand-drawn fountain by @GoldfishThumb1, with flowing water and coins that pour while you claim |
 | [1.7.8](#178---2026-12-14) | 2026-12-14 | The pot shows what the wallet can actually pay; tests and translations get their own folders |
 | [1.7.7](#177---2026-12-13) | 2026-12-13 | Fewer database reads per page view, to stay inside Neon's free allowance |
 | [1.7.6](#176---2026-12-12) | 2026-12-12 | German and Swedish, a translation feedback tab, and keeper streak restore |
@@ -44,6 +45,74 @@ noted. File paths are as they were at the time of each release.
 | [1.4.1](#141---2026-09-03) | 2026-09-03 | Streak boosts and scaled sips |
 | [1.4.0](#140---2026-09-03) | 2026-09-03 | Spanish, embed badge, grace days, dry-day freeze |
 | [1.3](#13---2026-09-01) | 2026-09-01 | Baseline |
+
+## [1.7.9] - 2026-12-14
+
+The fountain on the home page is new artwork, commissioned from
+[@GoldfishThumb1](https://nostr.com/profile/ff18165afde00852d49a4e1316c981c7af0164c1810c0bc0fe41d361dd7ca7f0)
+on Nostr and drawn by hand in Illustrator. No change to pours, bands, odds,
+the jackpot, limits, streaks, badges or the basin.
+
+### Upgrading
+No migration and no schema change. Deploying is enough.
+
+### Added
+- `components/fountain-art.tsx`: the artwork as a React component
+  (`FountainArt`). Generated from the layered `.ai` file: every shape, colour
+  and gradient is the artist's, converted to plain SVG paths, linear and radial
+  gradients and three luminosity masks. No `<image>`, `<script>`, `<foreignObject>`,
+  link or event handler, and no `dangerouslySetInnerHTML`: it is ordinary JSX.
+  About 8 KB gzipped. The file says how it was made and asks to be regenerated
+  rather than hand-edited.
+  - The artist kept the water on its own layers. Those carry `fy-water`; each
+    falling sheet is `fy-sheet`, with a `fy-shine` group clipped to it holding a
+    `fy-flow` rect filled with a repeating 96-unit gradient; the rings where
+    water lands are `fy-ripple`; the gold surface in each bowl is `fy-pool`; the
+    pale highlights where a stem goes under the water are `fy-wet`.
+  - Every id is prefixed `fy-` so nothing clashes with other SVG on the page.
+  - The art's free-form (mesh) gradients on the six water sheets have no SVG
+    equivalent; each is a linear gradient fitted to the mesh's colours along
+    the axis they change most. The moving shine sits on top of it.
+- Fountain styles in `styles.css`, under the same `fy-` prefix. The state lives
+  on the well: `is-pour` while a claim is in flight, `is-dry` when the pot
+  can't pour. Durations are custom properties on `.fy-well`: flow 1.7s,
+  ripples 2.6s, coins 1.6s per fall. Pouring runs flow 1.1s and ripples 1.9s,
+  about 1.5x, so it reads as livelier rather than frantic.
+- Keyframes `aureus-flow` (shine moves one gradient period), `aureus-ripple`
+  (redefined: a ring grows from 0.8 to 1.15 and fades) and `aureus-coin` (a
+  coin's own path from `--x0/--y0` to `--x1/--y1`, eased in like a fall).
+
+### Changed
+- `components/faucet-well.tsx` renders `FountainArt` in place of the inline
+  320×420 drawing and its stroked streams. Same button, same label, same
+  widths (240px on phones, 340px from `sm`), same glow behind it, still red at
+  Halloween. The art's canvas is 740×890, a little wider than the old one, so
+  the well is slightly shorter at the same width.
+- Coins fall only while a claim is pouring, and on the art's water: two spill
+  over the top basin into the middle one, four over the middle basin into the
+  bottom pool. Paths are percentages of the well in `COINS`. They used to drip
+  all day and burst from the finial on a pour.
+- At Halloween two lanterns ride the lower cascade with the coins during a
+  pour, instead of dripping all day.
+- Dry fades the water layers, the three pools and the underwater highlights
+  out over 0.9s and pauses their animation. The old well removed them outright.
+- Reduced motion: the shine and the coins are hidden and the ripples hold
+  still as drawn, so the fountain stands still.
+- `APP_VERSION` is `1.7.9`.
+
+### Removed
+- The old drawing's `Stream` component, `STREAMS`, `BURST` and the all-day
+  `COINS` drip.
+- `.drip-coin`, `.drip-coin-fast`, `.stream-core`, `.well-ripple` and the
+  keyframes `aureus-drip`, `aureus-stream` and `aureus-pour-burst`. Nothing
+  else used them.
+- `poolFill` from `lib/faucet.ts`. The new pools don't rise with the balance,
+  and the well was its only caller.
+
+### Unchanged on purpose
+- How long the well pours: from the moment a claim starts until 1.1s after it
+  settles, as before. A minimum pour time so fast phones see the full cascade
+  was weighed and left out.
 
 ## [1.7.8] - 2026-12-14
 
