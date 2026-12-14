@@ -96,6 +96,72 @@ before.
 
 No migration and no schema change. Deploying is enough.
 
+## Upgrading to 1.7.8
+
+No migration and no schema change. Deploying is enough. If the wallet holds
+less than `balance_sats` at deploy time, the public figure drops to the wallet
+on the first read after it, and if that is under one pour the spring shows dry
+and the dry window opens. `balance_sats` itself is untouched: press refresh in
+the keeper panel to bring the record down to the wallet as well.
+
+## [1.7.8] - 2026-12-14
+
+The pot the public sees is the pot the spring can pour. No change to pours,
+bands, odds, limits, badges or the basin.
+
+Checked on the in-memory database against a fake LNbits wallet, with
+`balance_sats` at 5,000 and the wallet at 0: 1.7.7 rendered "5,000 sats
+remaining", `/api/pot` said flowing with a 500-sat jackpot, and no dry window
+opened. 1.7.8 renders "0 sats remaining", `/api/pot` says not flowing with no
+jackpot, the dry window opens, and `balance_sats` is still 5,000.
+
+### Fixed
+- The pot figure could show sats the wallet no longer held. `readPool` and
+  `loadPublicPot` reported `balance_sats`, the record kept by arithmetic on the
+  fill, pour and fee paths, which cannot see sats leaving the wallet any other
+  way: spent from the wallet directly, a drain on the wallet host, routing fees
+  from before 1.7.4. 1.7.4 made `wallet_sats` refresh itself, but nothing
+  public read it, so the figure stayed on the record until the keeper pressed
+  refresh. Both now report `pourableSats(balance_sats, wallet_sats)`, the record
+  capped at the wallet, taken after `refreshWalletIfStale`. That one figure
+  feeds the home page line and well, `StatsRow`, the claim card's dry state,
+  `/api/pot`, and the embed badge with its `flowing` flag. The comment on
+  `refreshWalletIfStale` already claimed the page figures were capped; now they
+  are.
+- An empty wallet advertised a jackpot. The `payable` ternary in both reads
+  fell back to the whole record whenever the wallet held under
+  `MIN_CLAIM_SATS`, so the emptier the wallet, the larger the advertised
+  jackpot. `advertisedJackpotSats` advertises nothing below one minimum pour,
+  which also retires the 21-sat jackpot a dry record used to show (the floor of
+  `pourSchedule`).
+- Streaks broke on days the wallet was empty but the record was not.
+  `syncSpringFromPool`, documented as covering "empty or wallet-low days", only
+  looked at `balance_sats`. It now judges dry on `pourableSats`. `readPool`
+  runs it after the wallet read instead of before, so a wallet found empty
+  opens the window on that same read; `loadPublicPot` runs it whenever it has
+  just read the wallet, so a spring only watched through the badge still opens
+  and closes the window. A single wrong wallet reading can at worst spare a
+  streak a day, never break one.
+- A drinker turned away because the wallet, not the record, was short is now
+  counted as `spring_dry` in `faucet_refusals`, like the other dry refusals.
+
+### Added
+- `pourableSats` and `advertisedJackpotSats` in `src/lib/faucet.ts`, covered
+  by `src/lib/faucet-pot.test.ts`, which `npm test` now runs.
+
+### Unchanged on purpose
+- `balance_sats` is never rewritten from a wallet reading. Only the keeper's
+  refresh lowers it, as before. A wrong answer from the wallet moves the public
+  figure for one window and the next reading undoes it; writing it into the
+  record would make it permanent, and a pot that drops by thousands and stays
+  down reads as skimming.
+- Sats in the wallet beyond the record still do not count: they were never
+  committed. Commit them from the keeper panel.
+- The pour path. `claimSats` already probed the wallet and paid at most the
+  lower of the record and the wallet. The day basin (`dayOrdinaryRoom`) still
+  releases on the record.
+- The keeper panel's "in wallet · committed" line still shows both raw figures.
+
 ## [1.7.7] - 2026-12-13
 
 Less data out of the database per page view, ahead of the 5 GB monthly

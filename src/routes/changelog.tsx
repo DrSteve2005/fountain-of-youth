@@ -10,11 +10,35 @@ export const Route = createFileRoute("/changelog")({
 
 function ChangelogPage() {
   return (
-    <LegalPage kicker="the spring" title="Changelog" updated="13 December 2026">
+    <LegalPage kicker="the spring" title="Changelog" updated="14 December 2026">
       <p>
         What changed in public. No commit noise. The fountain is still a
         fountain.
       </p>
+
+      <LegalSection title="1.7.8 — 14 December 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            Same pours, same bands, same odds, same limits, same badges.
+            Nothing about what you receive has changed.
+          </li>
+          <li>
+            The pot now shows what the spring can actually pour. It used to
+            count sats the wallet no longer held, so it could show thousands
+            of sats, let you solve the puzzle, then turn you away. Now an
+            empty wallet shows as an empty spring, here and on the badge
+            other sites embed.
+          </li>
+          <li>
+            A day the wallet runs dry counts as a dry day, so it no longer
+            breaks your streak, the same as when the pot itself runs out.
+          </li>
+          <li>
+            No jackpot is shown while the spring is dry. There was never one
+            to win.
+          </li>
+        </ul>
+      </LegalSection>
 
       <LegalSection title="1.7.7 — 13 December 2026">
         <ul className="list-disc space-y-1 pl-5">
