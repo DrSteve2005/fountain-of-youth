@@ -1,108 +1,49 @@
 # Changelog
 
-Technical changelog. The user-facing notes live at `/changelog` in the app.
-Dates and version boundaries follow the in-app changelog. Symbol names refer to
-`src/lib/faucet.ts` and `src/lib/faucet-api.ts` unless noted.
+The technical record of every release, newest first. The player-facing notes
+are at [`/changelog`](https://getfountainofyouth.net/changelog) on the site;
+dates and version boundaries follow them.
 
-## Upgrading from 1.3
+Each release opens with a short summary, then only the sections it needs,
+always in this order:
 
-Run migrations `0023`–`0025` before deploying. `npm run build` applies them
-when `DATABASE_URL` is set. Boot also runs idempotent schema guards
-(`ensureGraceSchema`, `ensureHallowSchema`, `ensureFillBlockSchema`) that add
-missing columns and run one-time backfills gated by flags on `faucet_pool`.
+- **Upgrading**: what to run or set when deploying it
+- **Security**, **Added**, **Changed**, **Fixed**, **Removed**
+- **Unchanged on purpose**: what a reader might expect to have changed, and
+  why it did not
+- **Rejected**: ideas weighed for the release and turned down, with the reason
 
-## Upgrading to 1.6.2
+Symbol names refer to `src/lib/faucet.ts` and `src/lib/faucet-api.ts` unless
+noted. File paths are as they were at the time of each release.
 
-Run migrations `0027` and `0028` before deploying. `npm run build` applies them
-when `DATABASE_URL` is set, and boot runs `ensureFarmForgiveSchema` and
-`ensureRefusalSchema` as well, so both tables exist whichever lands first. No
-backfill: an empty `faucet_farm_forgiven` means nothing is forgiven, and
-refusal counts start from the deploy, so the first fortnight of the
-`Turned away` table is partial by construction.
+## Releases at a glance
 
-## Upgrading to 1.7.0
-
-No migration. The release basin is replayed from `faucet_claims` on each claim
-rather than stored, so there is no new column and no backfill. Deploying is
-enough; the first UTC day after deploy starts with a full basin.
-
-## Upgrading to 1.7.3
-
-Run migrations `0029`-`0031` before deploying; `npm run build` applies them when
-`DATABASE_URL` is set. All three are additive — no `DROP`, no `DELETE`, and one
-`UPDATE`, which labels `faucet_pool.keeper_kdf` on a column the same file
-creates. `faucet_drinkers` is untouched.
-
-`0031` is a no-op on an existing spring and exists for a fresh clone. Nine
-objects had only ever been created by the boot-time schema guards and had never
-been written into a migration: `is_hallow`, `is_xmas`, the four `hallow_*`
-repair flags, `tip_ln_address`, `tip_settle_at`, and `faucet_fill_blocks`. A
-clone deployed from `migrations/` alone was missing all nine. It had to land
-before the per-request DDL could go.
-
-Two things to set after deploying:
-
-- `CRON_SECRET` in the host environment, which guards `/api/reconcile`. Unset or
-  under 16 characters means that route answers 404 to everyone and only the
-  in-request fallback reconciles. The cron in `vercel.json` is daily
-  (`17 3 * * *`) because a Vercel Hobby plan rejects a sub-daily expression at
-  build time rather than ignoring it. The daily run is only a floor: the
-  opportunistic pass in `claimSats` is what actually keeps pours and open tips
-  moving.
-- Nothing for the keeper hash. The first successful unlock after deploying
-  re-wraps it under scrypt in place, which is the only moment the phrase is
-  available. The keeper is asked for the phrase once, because the session
-  storage key changed with its meaning.
-
-The content CSP ships as `Content-Security-Policy-Report-Only`. Watch the
-reports, then rename the header and drop the report-only one.
-
-## Upgrading to 1.7.4
-
-Run migrations `0032` and `0033` before deploying; `npm run build` applies them
-when `DATABASE_URL` is set. Both are additive `add column if not exists` — no
-`DROP`, no `DELETE`, no `UPDATE`, and `faucet_drinkers` is untouched. Boot runs
-the same DDL in `ensureLightningSchema`, so the columns exist whichever lands
-first.
-
-No backfill, and two figures therefore start from zero on deploy rather than
-from the project's history:
-
-- `faucet_pool.wallet_sats_at` is null until the first probe, which reads as
-  stale, so the first state read after deploying refreshes the wallet.
-- `faucet_pool.fee_msats_total` counts routing fees from the deploy onward.
-  Fees paid before it existed were never recorded anywhere and cannot be
-  recovered, so the total under the FAQ answer understates the project's
-  lifetime fee bill. It is honest about what it says — fees charged to the pot
-  since the release — and worth knowing if anyone does the arithmetic against
-  `total_claimed_sats`.
-
-One thing this release does not do: the automatic wallet refresh deliberately
-does not lower `balance_sats` to match a wallet holding less than the pot. The
-keeper's refresh button still does, with a person watching. Unattended, one bad
-probe reading zero would shrink the pot for good.
-
-## Upgrading to 1.7.6
-
-Run migration `0034` before deploying; `npm run build` applies it when
-`DATABASE_URL` is set. It is one additive `add column if not exists` on
-`faucet_drinkers` — no `DROP`, no `DELETE`, no `UPDATE`. Boot runs the same DDL
-in `ensureStreakSchema`, so the column exists whichever lands first. No
-backfill: `streak_restored_at` is null for every drinker until the keeper
-restores one, and `greatest()` ignores nulls, so every streak reads exactly as
-before.
-
-## Upgrading to 1.7.7
-
-No migration and no schema change. Deploying is enough.
-
-## Upgrading to 1.7.8
-
-No migration and no schema change. Deploying is enough. If the wallet holds
-less than `balance_sats` at deploy time, the public figure drops to the wallet
-on the first read after it, and if that is under one pour the spring shows dry
-and the dry window opens. `balance_sats` itself is untouched: press refresh in
-the keeper panel to bring the record down to the wallet as well.
+| Version | Date | What changed |
+| --- | --- | --- |
+| [1.7.8](#178---2026-12-14) | 2026-12-14 | The pot shows what the wallet can actually pay; tests and translations get their own folders |
+| [1.7.7](#177---2026-12-13) | 2026-12-13 | Fewer database reads per page view, to stay inside Neon's free allowance |
+| [1.7.6](#176---2026-12-12) | 2026-12-12 | German and Swedish, a translation feedback tab, and keeper streak restore |
+| [1.7.5](#175---2026-12-10) | 2026-12-10 | A drawn site mark and new badge icons |
+| [1.7.4](#174---2026-12-08) | 2026-12-08 | Routing fees charged to the pot, and a wallet balance that refreshes itself |
+| [1.7.3](#173---2026-12-07) | 2026-12-07 | Security: unconfirmed payouts reconciled instead of refunded, keeper sessions, scrypt |
+| [1.7.2](#172---2026-12-06) | 2026-12-06 | The release basin holds three hours instead of two |
+| [1.7.1](#171---2026-12-05) | 2026-12-05 | A new share image and clearer claim-card wording |
+| [1.7.0](#170---2026-12-04) | 2026-12-04 | The day's 30% fills a basin across the day instead of opening at the reset |
+| [1.6.2](#162---2026-12-02) | 2026-12-02 | Refusal counts, forgiving a connection by hand, and a watch over the whole history |
+| [1.6.1](#161---2026-11-30) | 2026-11-30 | The jackpot streak boost works at every pot size; the well draws water |
+| [1.6.0](#160---2026-11-26) | 2026-11-26 | Malay, the Winter Lights event, and the leftover Grok template removed |
+| [1.5.3](#153---2026-11-21) | 2026-11-21 | Invite links and the Guide badge |
+| [1.5.2](#152---2026-11-20) | 2026-11-20 | Country block, end-of-day jackpot window closed, Legacy closed |
+| [1.5.1](#151---2026-11-09) | 2026-11-09 | Good to Know page and clearer wallet errors |
+| [1.5.0](#150---2026-10-24) | 2026-10-24 | Farm defences and the keeper watch |
+| [1.4.9](#149---2026-10-20) | 2026-10-20 | Harder puzzle; stricter Halloween badge |
+| [1.4.8](#148---2026-10-17) | 2026-10-17 | Small pots can be emptied |
+| [1.4.7](#147---2026-10-16) | 2026-10-16 | One jackpot a day; safe pour reservation |
+| [1.4.6](#146---2026-10-14) | 2026-10-14 | Daily cap 15% → 30% |
+| [1.4.5](#145---2026-10-13) | 2026-10-13 | Halloween event and fill blocklist |
+| [1.4.1](#141---2026-09-03) | 2026-09-03 | Streak boosts and scaled sips |
+| [1.4.0](#140---2026-09-03) | 2026-09-03 | Spanish, embed badge, grace days, dry-day freeze |
+| [1.3](#13---2026-09-01) | 2026-09-01 | Baseline |
 
 ## [1.7.8] - 2026-12-14
 
@@ -114,6 +55,44 @@ Checked on the in-memory database against a fake LNbits wallet, with
 remaining", `/api/pot` said flowing with a 500-sat jackpot, and no dry window
 opened. 1.7.8 renders "0 sats remaining", `/api/pot` says not flowing with no
 jackpot, the dry window opens, and `balance_sats` is still 5,000.
+
+### Upgrading
+No migration and no schema change. Deploying is enough. If the wallet holds
+less than `balance_sats` at deploy time, the public figure drops to the wallet
+on the first read after it, and if that is under one pour the spring shows dry
+and the dry window opens. `balance_sats` itself is untouched: press refresh in
+the keeper panel to bring the record down to the wallet as well.
+
+### Added
+- `pourableSats` and `advertisedJackpotSats` in `src/lib/faucet.ts`, covered
+  by `src/lib/faucet-pot.test.ts`, which `npm test` now runs.
+
+### Changed
+Files moved; no function, export or translation key renamed. Older entries
+keep the paths they were written with.
+
+- Every test lives in `tests/`: the nine `src/lib/*.test.ts` and
+  `scripts/migration-plan.test.mjs`. `npm test` runs the whole folder, which
+  adds `faucet-jackpot.test.ts` and `faucet-xmas.test.ts`: both passed but had
+  never been in the script. 144 tests, up from 127. `tsconfig.json` includes
+  `tests/` so the typecheck still covers them.
+- Translations live in `src/lib/i18n/`, one file per language: `en.ts`,
+  `es.ts`, `ms.ts`, `de.ts`, `sv.ts`. `copy.ts` keeps `lookup`, `fill`,
+  `errorKey` and the error map; `index.tsx` is the old `i18n.tsx`, so
+  `@/lib/i18n` imports are unchanged. English and Spanish came out of
+  `copy.ts`; all 306 keys in all five tables were checked identical before and
+  after.
+- `src/routeTree.gen.ts` regenerated. The committed copy predated `/wallet` and
+  `/api/reconcile`, so `npm run typecheck` failed on a clean clone; it passes
+  now.
+- `npm run lint` passes: five `if (Boolean(x))` became `if (x)` in the one-time
+  backfill guards, and three unused imports are gone from `faucet-api.ts`.
+- README: languages, stack (`pg`, not Kysely), `CRON_SECRET`, a project map,
+  and the check commands.
+- This file: every upgrade note moved from a pile at the top into its own
+  release, sections in one fixed order (listed above), a summary for every
+  release, and the table at the top. Entry text is unchanged apart from three
+  upgrade steps that moved into their release's Upgrading section.
 
 ### Fixed
 - The pot figure could show sats the wallet no longer held. `readPool` and
@@ -145,10 +124,6 @@ jackpot, the dry window opens, and `balance_sats` is still 5,000.
 - A drinker turned away because the wallet, not the record, was short is now
   counted as `spring_dry` in `faucet_refusals`, like the other dry refusals.
 
-### Added
-- `pourableSats` and `advertisedJackpotSats` in `src/lib/faucet.ts`, covered
-  by `src/lib/faucet-pot.test.ts`, which `npm test` now runs.
-
 ### Unchanged on purpose
 - `balance_sats` is never rewritten from a wallet reading. Only the keeper's
   refresh lowers it, as before. A wrong answer from the wallet moves the public
@@ -161,29 +136,6 @@ jackpot, the dry window opens, and `balance_sats` is still 5,000.
   lower of the record and the wallet. The day basin (`dayOrdinaryRoom`) still
   releases on the record.
 - The keeper panel's "in wallet · committed" line still shows both raw figures.
-
-### Repository
-Files moved; no function, export or translation key renamed. Older entries
-keep the paths they were written with.
-
-- Every test lives in `tests/`: the nine `src/lib/*.test.ts` and
-  `scripts/migration-plan.test.mjs`. `npm test` runs the whole folder, which
-  adds `faucet-jackpot.test.ts` and `faucet-xmas.test.ts`: both passed but had
-  never been in the script. 144 tests, up from 127. `tsconfig.json` includes
-  `tests/` so the typecheck still covers them.
-- Translations live in `src/lib/i18n/`, one file per language: `en.ts`,
-  `es.ts`, `ms.ts`, `de.ts`, `sv.ts`. `copy.ts` keeps `lookup`, `fill`,
-  `errorKey` and the error map; `index.tsx` is the old `i18n.tsx`, so
-  `@/lib/i18n` imports are unchanged. English and Spanish came out of
-  `copy.ts`; all 306 keys in all five tables were checked identical before and
-  after.
-- `src/routeTree.gen.ts` regenerated. The committed copy predated `/wallet` and
-  `/api/reconcile`, so `npm run typecheck` failed on a clean clone; it passes
-  now.
-- `npm run lint` passes: five `if (Boolean(x))` became `if (x)` in the one-time
-  backfill guards, and three unused imports are gone from `faucet-api.ts`.
-- README: languages, stack (`pg`, not Kysely), `CRON_SECRET`, a project map,
-  and the check commands.
 
 ## [1.7.7] - 2026-12-13
 
@@ -199,6 +151,9 @@ pours, 31 shared lines), counting the bytes the database sent back:
 | --- | --- | --- |
 | Home page state, per poll | 62.5 KB, every poll | 13.8 KB full, 5.3 KB live part only, 0 from the shared copy |
 | Keeper watch clusters, per refresh | 78 KB | 4.8 KB |
+
+### Upgrading
+No migration and no schema change. Deploying is enough.
 
 ### Changed
 - `getFaucetState` and `readPublicPot` go through `cachedRead`: a server
@@ -245,6 +200,15 @@ pours, 31 shared lines), counting the bytes the database sent back:
 German and Swedish, a translation tab on the feedback page, and a keeper streak
 restore. One migration. No change to pours, bands, odds, the jackpot, limits, badges or
 the basin, and no change to any streak the keeper does not touch.
+
+### Upgrading
+Run migration `0034` before deploying; `npm run build` applies it when
+`DATABASE_URL` is set. It is one additive `add column if not exists` on
+`faucet_drinkers` — no `DROP`, no `DELETE`, no `UPDATE`. Boot runs the same DDL
+in `ensureStreakSchema`, so the column exists whichever lands first. No
+backfill: `streak_restored_at` is null for every drinker until the keeper
+restores one, and `greatest()` ignores nulls, so every streak reads exactly as
+before.
 
 ### Added
 - German (`de`) as a fourth site language: `lib/copy-de.ts`, every key, with
@@ -314,7 +278,7 @@ the basin, and no change to any streak the keeper does not touch.
   through the existing held-today branch in `claimSats`, and a drinker restored
   late in the UTC day still has all of tomorrow.
 
-### Not changed
+### Unchanged on purpose
 - Totals, drink counts, grace tokens and badges. Winter Lights and the Haunting
   are recomputed from `faucet_claims` and still count real paid days only.
 
@@ -365,6 +329,30 @@ jackpot, limits, streaks, badges earned or the basin.
 
 Interface, plus wallet-balance accounting. No change to pours, bands, odds, the
 jackpot, limits, streaks, badges or the basin. Migrations `0032` and `0033`.
+
+### Upgrading
+Run migrations `0032` and `0033` before deploying; `npm run build` applies them
+when `DATABASE_URL` is set. Both are additive `add column if not exists` — no
+`DROP`, no `DELETE`, no `UPDATE`, and `faucet_drinkers` is untouched. Boot runs
+the same DDL in `ensureLightningSchema`, so the columns exist whichever lands
+first.
+
+No backfill, and two figures therefore start from zero on deploy rather than
+from the project's history:
+
+- `faucet_pool.wallet_sats_at` is null until the first probe, which reads as
+  stale, so the first state read after deploying refreshes the wallet.
+- `faucet_pool.fee_msats_total` counts routing fees from the deploy onward.
+  Fees paid before it existed were never recorded anywhere and cannot be
+  recovered, so the total under the FAQ answer understates the project's
+  lifetime fee bill. It is honest about what it says — fees charged to the pot
+  since the release — and worth knowing if anyone does the arithmetic against
+  `total_claimed_sats`.
+
+One thing this release does not do: the automatic wallet refresh deliberately
+does not lower `balance_sats` to match a wallet holding less than the pot. The
+keeper's refresh button still does, with a person watching. Unattended, one bad
+probe reading zero would shrink the pot for good.
 
 ### Added
 - Routing fees are charged to the pot. `payBolt11` and `lookupOutgoing`
@@ -429,6 +417,36 @@ jackpot, limits, streaks, badges or the basin. Migrations `0032` and `0033`.
 
 Security. No change to pours, bands, odds, the jackpot, limits, streaks, badges
 or the basin. Migrations `0029`-`0031`.
+
+### Upgrading
+Run migrations `0029`-`0031` before deploying; `npm run build` applies them when
+`DATABASE_URL` is set. All three are additive — no `DROP`, no `DELETE`, and one
+`UPDATE`, which labels `faucet_pool.keeper_kdf` on a column the same file
+creates. `faucet_drinkers` is untouched.
+
+`0031` is a no-op on an existing spring and exists for a fresh clone. Nine
+objects had only ever been created by the boot-time schema guards and had never
+been written into a migration: `is_hallow`, `is_xmas`, the four `hallow_*`
+repair flags, `tip_ln_address`, `tip_settle_at`, and `faucet_fill_blocks`. A
+clone deployed from `migrations/` alone was missing all nine. It had to land
+before the per-request DDL could go.
+
+Two things to set after deploying:
+
+- `CRON_SECRET` in the host environment, which guards `/api/reconcile`. Unset or
+  under 16 characters means that route answers 404 to everyone and only the
+  in-request fallback reconciles. The cron in `vercel.json` is daily
+  (`17 3 * * *`) because a Vercel Hobby plan rejects a sub-daily expression at
+  build time rather than ignoring it. The daily run is only a floor: the
+  opportunistic pass in `claimSats` is what actually keeps pours and open tips
+  moving.
+- Nothing for the keeper hash. The first successful unlock after deploying
+  re-wraps it under scrypt in place, which is the only moment the phrase is
+  available. The keeper is asked for the phrase once, because the session
+  storage key changed with its meaning.
+
+The content CSP ships as `Content-Security-Policy-Report-Only`. Watch the
+reports, then rename the header and drop the report-only one.
 
 ### Security
 - A timed-out payout is no longer treated as a failed one. `payBolt11`
@@ -502,6 +520,26 @@ or the basin. Migrations `0029`-`0031`.
   unpaid ones, so the gap was rotation, which no per-IP limit closes. Unpaid
   public deposits older than seven days are pruned.
 
+### Added
+- `src/routes/api/reconcile.ts`, guarded by `CRON_SECRET` with a timing-safe
+  compare and answering 404 to anything else. Runs `runScheduledUpkeep`:
+  pending pours, then open public tips. `reconcileTick` does the same from
+  `claimSats`, gated to one pass every 20 s across instances and two lookups.
+  That pass is the main mechanism, not a fallback — the scheduled run is daily
+  on a Hobby plan, which is far too slow to leave a pending pour waiting on.
+- `creditReconciledPour`. The live path credits the drinker inline after a
+  confirmed pay, so a pour that went pending and then confirmed would otherwise
+  have cost the drinker their streak day and their sats total. Narrower than the
+  live path on purpose: streak, totals and grace token. Hallow and xmas are
+  recomputed from claim history on the next drink, `is_pour_500`/`is_pour_1000`
+  are assigned on the next pour, and invite credit only ever applies to a first
+  drink.
+- `invoicePaymentHash` and `lookupOutgoing` in `lib/lightning.server.ts`.
+  `claimSats` refuses to pay an invoice whose payment hash will not decode,
+  since there would be no way to ask the wallet what became of it.
+- `ClaimFail.pending`, so the claim card can show an unconfirmed pour as a wait
+  rather than an error.
+
 ### Changed
 - Boot-time schema guards collapse into one `ensureSchemaOnce`, memoized on
   `globalThis` in the same idiom as `__fountainReferralSchema__` and clearing
@@ -537,26 +575,6 @@ or the basin. Migrations `0029`-`0031`.
   `KEEPER_LEGACY_SESSION_KEY` is cleared on load so no stored phrase outlives
   the change. Keeper query keys are a constant rather than the credential, and
   `lockSpring` calls `closeKeeperDoor` and drops the cached keeper reads.
-
-### Added
-- `src/routes/api/reconcile.ts`, guarded by `CRON_SECRET` with a timing-safe
-  compare and answering 404 to anything else. Runs `runScheduledUpkeep`:
-  pending pours, then open public tips. `reconcileTick` does the same from
-  `claimSats`, gated to one pass every 20 s across instances and two lookups.
-  That pass is the main mechanism, not a fallback — the scheduled run is daily
-  on a Hobby plan, which is far too slow to leave a pending pour waiting on.
-- `creditReconciledPour`. The live path credits the drinker inline after a
-  confirmed pay, so a pour that went pending and then confirmed would otherwise
-  have cost the drinker their streak day and their sats total. Narrower than the
-  live path on purpose: streak, totals and grace token. Hallow and xmas are
-  recomputed from claim history on the next drink, `is_pour_500`/`is_pour_1000`
-  are assigned on the next pour, and invite credit only ever applies to a first
-  drink.
-- `invoicePaymentHash` and `lookupOutgoing` in `lib/lightning.server.ts`.
-  `claimSats` refuses to pay an invoice whose payment hash will not decode,
-  since there would be no way to ask the wallet what became of it.
-- `ClaimFail.pending`, so the claim card can show an unconfirmed pour as a wait
-  rather than an error.
 
 ### Fixed
 - `payBolt11` returned `"paid"` when the wallet gave no preimage, recording an
@@ -659,6 +677,11 @@ being spent inside one or two hours. Every visitor after that met
 (UTC+1) and the United States (UTC-5..-8), so that window is the middle of the
 night for one and late evening for the other, and the hours when either
 audience is actually awake were reliably dry.
+
+### Upgrading
+No migration. The release basin is replayed from `faucet_claims` on each claim
+rather than stored, so there is no new column and no backfill. Deploying is
+enough; the first UTC day after deploy starts with a full basin.
 
 ### Added
 - `DAY_MS`, `RELEASE_BURST_MS` (2 h) and `RELEASE_FLOOR_POURS` (5), with
@@ -766,44 +789,13 @@ history by hand, and the watch shows clusters over the whole book instead of
 losing them after a fortnight. The farm window stays at fourteen days. No
 change to the pour bands, the daily cap, the odds or any badge.
 
-### Changed
-- `FARM_WINDOW_MS` (new, `faucet.ts`) holds the farm window, which `farmMark`
-  previously carried as a local 14-day constant. The value is unchanged at 14
-  days; it moved so the gate and the watch read the same number, and so the
-  reasoning lives beside it. A 40-day window was written and reverted: it does
-  make patient farming expensive — the old window resets every fortnight, so a
-  farmer takes two fresh addresses, waits it out, and repeats, around 52
-  addresses a year all legal under the cap — but `ip_hash` is a hash of the
-  whole address, so every person behind one carrier-grade NAT address is a
-  single connection here. Nigeria's IPv6 adoption is about 5%, so nearly all
-  Nigerian mobile traffic arrives over shared IPv4, and a 40-day window closes
-  such a line to new addresses more or less permanently. Since `farmMark`
-  exempts any address that has ever been paid, the entire cost of a longer
-  window falls on first drinks — on newcomers, who are the point of the
-  faucet — while anyone on IPv6 gets a near-unique, rotatable hash and barely
-  feels the cap at all. Not worth it without numbers, hence `faucet_refusals`
-  below. `IP_DRINKS_PER_DAY` and `farmPuzzleBits` are untouched.
-- `getKeeperWatch`: the `clusters` list is counted over the whole book instead
-  of the trailing fourteen days. A connection that got three or more addresses
-  through used to vanish from the watch two weeks later, which is exactly when
-  it was worth looking at. `WatchCluster` gains `recent` (pours inside the old
-  14-day window, so a dormant cluster reads as dormant), `firstAt` and
-  `forgivenAt`. The row join is bounded at 400 rows now that it is unbounded in
-  time; masks were already capped at 8 per cluster and clusters at 12.
-- `getKeeperWatch`: the per-pour `siblings` figure in `today` uses the gate's
-  own 40-day horizon rather than the watch's 14-day one, so the number shown
-  beside a pour is the number the gate decided on.
-- `components/keeper-watch.tsx`: the Shared connections copy says the count is
-  over the whole book and the gate looks back fourteen days, and each cluster
-  shows `addresses · pours · N in 14d` with a first-to-last date range.
-- `components/leaderboard.tsx`: the grace-token shield is gone from the streak
-  tab, leaving the flame and the day count. `Shield` dropped from the `lucide`
-  import; it had no other use. The mechanic is untouched and still announced
-  where it can be acted on — `claim.graceReady` on the drink card while a token
-  is held, `pour.graceUsed` and `pour.graceEarned` after a pour. A stranger's
-  grace day was never actionable, and the column is read at a glance.
-  `LeaderEntry.graceToken` stays on the type and in the board query, now unread
-  by the UI.
+### Upgrading
+Run migrations `0027` and `0028` before deploying. `npm run build` applies them
+when `DATABASE_URL` is set, and boot runs `ensureFarmForgiveSchema` and
+`ensureRefusalSchema` as well, so both tables exist whichever lands first. No
+backfill: an empty `faucet_farm_forgiven` means nothing is forgiven, and
+refusal counts start from the deploy, so the first fortnight of the
+`Turned away` table is partial by construction.
 
 ### Added
 - Migration `0028_refusals.sql`: `faucet_refusals (day date, reason text, n
@@ -847,26 +839,58 @@ change to the pour bands, the daily cap, the odds or any badge.
   the outcome. The props are optional, so the component still renders read-only
   without them.
 
+### Changed
+- `FARM_WINDOW_MS` (new, `faucet.ts`) holds the farm window, which `farmMark`
+  previously carried as a local 14-day constant. The value is unchanged at 14
+  days; it moved so the gate and the watch read the same number, and so the
+  reasoning lives beside it. A 40-day window was written and reverted: it does
+  make patient farming expensive — the old window resets every fortnight, so a
+  farmer takes two fresh addresses, waits it out, and repeats, around 52
+  addresses a year all legal under the cap — but `ip_hash` is a hash of the
+  whole address, so every person behind one carrier-grade NAT address is a
+  single connection here. Nigeria's IPv6 adoption is about 5%, so nearly all
+  Nigerian mobile traffic arrives over shared IPv4, and a 40-day window closes
+  such a line to new addresses more or less permanently. Since `farmMark`
+  exempts any address that has ever been paid, the entire cost of a longer
+  window falls on first drinks — on newcomers, who are the point of the
+  faucet — while anyone on IPv6 gets a near-unique, rotatable hash and barely
+  feels the cap at all. Not worth it without numbers, hence `faucet_refusals`
+  below. `IP_DRINKS_PER_DAY` and `farmPuzzleBits` are untouched.
+- `getKeeperWatch`: the `clusters` list is counted over the whole book instead
+  of the trailing fourteen days. A connection that got three or more addresses
+  through used to vanish from the watch two weeks later, which is exactly when
+  it was worth looking at. `WatchCluster` gains `recent` (pours inside the old
+  14-day window, so a dormant cluster reads as dormant), `firstAt` and
+  `forgivenAt`. The row join is bounded at 400 rows now that it is unbounded in
+  time; masks were already capped at 8 per cluster and clusters at 12.
+- `getKeeperWatch`: the per-pour `siblings` figure in `today` uses the gate's
+  own 40-day horizon rather than the watch's 14-day one, so the number shown
+  beside a pour is the number the gate decided on.
+- `components/keeper-watch.tsx`: the Shared connections copy says the count is
+  over the whole book and the gate looks back fourteen days, and each cluster
+  shows `addresses · pours · N in 14d` with a first-to-last date range.
+- `components/leaderboard.tsx`: the grace-token shield is gone from the streak
+  tab, leaving the flame and the day count. `Shield` dropped from the `lucide`
+  import; it had no other use. The mechanic is untouched and still announced
+  where it can be acted on — `claim.graceReady` on the drink card while a token
+  is held, `pour.graceUsed` and `pour.graceEarned` after a pour. A stranger's
+  grace day was never actionable, and the column is read at a glance.
+  `LeaderEntry.graceToken` stays on the type and in the board query, now unread
+  by the UI.
+
 ## [1.6.1] - 2026-11-30
 
 The jackpot streak boost now works at every pot size, and the well draws water
 instead of hairlines. No schema change, no new limits, no change to the daily
 cap or the band schedule.
 
-### Fixed
-- `jackpotChance` clamped the boosted value back to `JACKPOT_MAX_CHANCE` after
-  applying the streak multiplier. Whenever `base` already sat on that ceiling —
-  any pot at or under 16,000 sats — the entire boost was discarded, and between
-  16,000 and 24,000 it was partly discarded, while `components/claim-card.tsx`
-  and `DrinkerPreview` went on advertising the full `jackpotBoostPct`. A
-  30-day streak on a 9,000-sat pot was shown "+30%" and had the same odds as a
-  first-timer. The ceiling now rises with the streak, so the advertised number
-  is the real one. Small pots move (5% to 7.5% at a maxed 50-day streak on
-  9,000; 4% to 6% on 20,000); mid and large pots are unchanged (0.8% to 1.2%
-  on 100,000, 0.2% to 0.3% on 1,000,000). `payoutBoostPct` was never affected.
-- The water arcs in `components/faucet-well.tsx` ran from the finial straight
-  through the upper bowl down to the mid bowl, so the upper bowl was fed by
-  nothing and the cascade read as three strings crossing the stonework.
+### Added
+- `lib/faucet-jackpot.test.ts`. The load-bearing test asserts, across eight pot
+  sizes and six streak lengths, that `jackpotChance(streak, pot) /
+  jackpotChance(0, pot) - 1` equals `jackpotBoostPct(streak)` exactly — the
+  claim card's number is true by construction, and a future clamp cannot
+  silently eat it again. Also pins the small-pot and large-pot values, bounds
+  everything by the boosted ceiling, and checks the odds rise with the streak.
 
 ### Changed
 - Water in `components/faucet-well.tsx` is a three-tier cascade: finial to
@@ -895,19 +919,30 @@ cap or the band schedule.
   streak "multiplies jackpot odds by up to 1.5x", which the fix above makes
   true for the first time, and neither page ever quoted an absolute ceiling.
 
-### Added
-- `lib/faucet-jackpot.test.ts`. The load-bearing test asserts, across eight pot
-  sizes and six streak lengths, that `jackpotChance(streak, pot) /
-  jackpotChance(0, pot) - 1` equals `jackpotBoostPct(streak)` exactly — the
-  claim card's number is true by construction, and a future clamp cannot
-  silently eat it again. Also pins the small-pot and large-pot values, bounds
-  everything by the boosted ceiling, and checks the odds rise with the streak.
+### Fixed
+- `jackpotChance` clamped the boosted value back to `JACKPOT_MAX_CHANCE` after
+  applying the streak multiplier. Whenever `base` already sat on that ceiling —
+  any pot at or under 16,000 sats — the entire boost was discarded, and between
+  16,000 and 24,000 it was partly discarded, while `components/claim-card.tsx`
+  and `DrinkerPreview` went on advertising the full `jackpotBoostPct`. A
+  30-day streak on a 9,000-sat pot was shown "+30%" and had the same odds as a
+  first-timer. The ceiling now rises with the streak, so the advertised number
+  is the real one. Small pots move (5% to 7.5% at a maxed 50-day streak on
+  9,000; 4% to 6% on 20,000); mid and large pots are unchanged (0.8% to 1.2%
+  on 100,000, 0.2% to 0.3% on 1,000,000). `payoutBoostPct` was never affected.
+- The water arcs in `components/faucet-well.tsx` ran from the finial straight
+  through the upper bowl down to the mid bowl, so the upper bowl was fed by
+  nothing and the cascade read as three strings crossing the stonework.
 
 ## [1.6.0] - 2026-11-26
 
 Malay, the Winter Lights event, and the repo cleanup. No change to pours,
 limits, odds or the wallet. One new column on `faucet_drinkers` (`is_xmas`, default
 false).
+
+### Upgrading
+No migration file. Boot adds `faucet_drinkers.is_xmas` (default false) through
+`ensureXmasSchema`, once per server instance.
 
 ### Added
 - Malay (`ms`). Strings live in `src/lib/copy-ms.ts`, the language switch shows
@@ -941,6 +976,10 @@ false).
   at `/__grok/icon-180.png`, which was never deployed.
 - `npm` scripts call Vite directly (no `with-app-env.mjs` wrapper).
 
+### Fixed
+- `npm test` passes again. The migration test expected an empty
+  `migrations/` folder, and the PWA tests checked Grok platform output.
+
 ### Removed
 - `https://grok.com/grok-app-builder/extensions.js`, which the injector added
   to every page.
@@ -955,15 +994,16 @@ false).
   pruned to match.
 - `VITE_AUTH_ENABLED` and `GROK_AUTH_CLIENT_SECRET`. Nothing reads them.
 
-### Fixed
-- `npm test` passes again. The migration test expected an empty
-  `migrations/` folder, and the PWA tests checked Grok platform output.
-
 ## [1.5.3] - 2026-11-21
 
+Invite links and the Guide badge, with Privacy and Terms updated to match.
+
+### Upgrading
+Run migration `0026_referrals.sql`, or let boot do it: `ensureReferralSchema`
+runs the same DDL once per server instance.
+
 ### Added
-- Guide badge (invite links). Run migration `0026_referrals.sql` (or let boot
-  do it: `ensureReferralSchema` runs the same DDL once per server instance).
+- Guide badge (invite links).
   - Schema: `faucet_drinkers.ref_code` (unique, nullable) and a new
     `faucet_referrals (referred_hash primary key, referrer_hash, created_at)`
     table with an index on `referrer_hash`. The primary key means an address
@@ -1017,26 +1057,15 @@ false).
 
 ## [1.5.2] - 2026-11-20
 
+A country block for sanctioned countries, the end-of-day jackpot window closed,
+and Legacy closed for good.
+
 ### Added
 - Country block: `src/lib/geo-block.ts` (`BLOCKED_COUNTRIES`, `isBlockedCountry`,
   `GEO_BLOCKED_MESSAGE`) with tests in `geo-block.test.ts`. Defaults to `RU`
   and `KP`. `createChallenge` and `claimSats` call `clientCountry()` (the
   `x-vercel-ip-country` header, set by Vercel) and refuse before any database
   work or payout. A missing header is treated as not blocked, so local dev works.
-
-### Fixed
-- End-of-day jackpot window. `claimSats` rolled a pour, and `reservePour`
-  refused any non-jackpot pour that would push the day's ordinary total past
-  `dailyPourBudget`, while a jackpot skipped that check. When less than the
-  smallest ordinary pour was left, every ordinary roll was refused and the only
-  roll that could succeed was the jackpot. The progress bar made the window
-  visible, and refused attempts cost only a puzzle, so people waited and
-  retried. Now `claimSats` computes `dayOrdinaryRoom` up front, rests the day
-  for everyone once less than `MIN_CLAIM_SATS` is left (`dayHasRoom`), and
-  shrinks an ordinary pour to the room left (`fitOrdinaryPour`) instead of
-  refusing it, relabelling its tier with `tierForAmount`. The jackpot roll is
-  unchanged. `reservePour` still enforces the cap as a race backstop. Covered
-  by `lib/faucet-day.test.ts`.
 
 ### Changed
 - Legacy closed for good: `LEGACY_LIMIT` in `lib/faucet.ts` is now `0` (was
@@ -1059,7 +1088,24 @@ false).
   describe the country check, add an 18+ rule, the sanctions rule and a VPN
   clause. Version labels bumped to v1.5.2.
 
+### Fixed
+- End-of-day jackpot window. `claimSats` rolled a pour, and `reservePour`
+  refused any non-jackpot pour that would push the day's ordinary total past
+  `dailyPourBudget`, while a jackpot skipped that check. When less than the
+  smallest ordinary pour was left, every ordinary roll was refused and the only
+  roll that could succeed was the jackpot. The progress bar made the window
+  visible, and refused attempts cost only a puzzle, so people waited and
+  retried. Now `claimSats` computes `dayOrdinaryRoom` up front, rests the day
+  for everyone once less than `MIN_CLAIM_SATS` is left (`dayHasRoom`), and
+  shrinks an ordinary pour to the room left (`fitOrdinaryPour`) instead of
+  refusing it, relabelling its tier with `tierForAmount`. The jackpot roll is
+  unchanged. `reservePour` still enforces the cap as a race backstop. Covered
+  by `lib/faucet-day.test.ts`.
+
 ## [1.5.1] - 2026-11-09
+
+A Good to Know page, wallet and payout errors that say what actually happened,
+and the falling coins move again.
 
 ### Added
 - "Good to know" page (`routes/know.tsx`, `know.*` keys in `lib/copy.ts`, English
@@ -1087,6 +1133,9 @@ false).
 
 ## [1.5.0] - 2026-10-24
 
+Farm defences: the keeper watch, a cap on new addresses per connection, and a
+heavier puzzle and smaller share for first drinks.
+
 ### Added
 - Keeper watch: `getKeeperWatch` server fn, `KeeperWatch` / `WatchDay` /
   `WatchPour` / `WatchCluster` types, `components/keeper-watch.tsx`. Keeper-only.
@@ -1105,6 +1154,12 @@ false).
 
 ## [1.4.9] - 2026-10-20
 
+A harder puzzle, and the Halloween badge now takes three paid days in a row
+inside October.
+
+### Added
+- Share-link preview card.
+
 ### Changed
 - `POW_DIFFICULTY` 18 → 19 (`lib/pow.ts`).
 - Halloween badge now requires `HALLOW_STREAK_DAYS = 3` consecutive paid UTC
@@ -1116,16 +1171,18 @@ false).
   `stripHallowWithoutPaidRun` (`hallow_paid_only`). Marks that never met the
   rule are removed and valid ones restored.
 
-### Added
-- Share-link preview card.
-
 ## [1.4.8] - 2026-10-17
+
+Pots under 1,000 sats can be emptied: the daily cap is off below that.
 
 ### Changed
 - `dailyCapApplies()` is false below `SMALL_POT_FREE = 1_000` sats, so a tiny
   pot can be emptied. At or above the threshold the daily cap applies.
 
 ## [1.4.7] - 2026-10-16
+
+One jackpot per UTC day outside the daily cap, and pour reservation that cannot
+spend the same sats twice.
 
 ### Added
 - One jackpot per UTC day. Jackpot payouts are excluded from the ordinary
@@ -1148,11 +1205,16 @@ false).
 
 ## [1.4.6] - 2026-10-14
 
+The daily cap doubles from 15% to 30% of the pot.
+
 ### Changed
 - `DAILY_POT_SLICE` 0.15 → 0.30. Keeper cap bar added. Jackpots excluded from
   the cap.
 
 ## [1.4.5] - 2026-10-13
+
+The Halloween event, a keeper blocklist for fills, and dry days no longer
+revive broken streaks.
 
 ### Added
 - Halloween event: `faucet_drinkers.is_hallow`, `hallowOpen` on pool state,
@@ -1168,6 +1230,9 @@ false).
   (`trustedLastDrink()` checks the last paid day, not the last held day).
 
 ## [1.4.1] - 2026-09-03
+
+Streak boosts, jackpot odds based on expected value, sips that scale with the
+pot, and a daily cap.
 
 ### Changed
 - Streak boost on ordinary sips: `payoutBoostPct()` is +1% per day, capped at
@@ -1186,6 +1251,22 @@ false).
 
 ## [1.4.0] - 2026-09-03
 
+English and Spanish, the embeddable badge and `/api/pot`, grace days, and dry
+days that do not break streaks.
+
+### Upgrading
+Run migrations `0023`–`0025` before deploying. `npm run build` applies them
+when `DATABASE_URL` is set. Boot also runs idempotent schema guards
+(`ensureGraceSchema` here; `ensureHallowSchema` and `ensureFillBlockSchema`
+from 1.4.5) that add missing columns and run one-time backfills gated by
+flags on `faucet_pool`.
+
+- `0023_grace_token.sql`: `faucet_drinkers.grace_token boolean`.
+- `0024_grace_backfill.sql`: `faucet_pool.grace_backfilled boolean`,
+  `streak_freeze_log jsonb`.
+- `0025_dry_freeze.sql`: `faucet_pool.spring_dry_from text`,
+  `spring_dry_log jsonb`.
+
 ### Added
 - EN/ES switch: `lib/i18n.tsx`, `lib/copy.ts`, `Lang = "en" | "es"`,
   `LANG_KEY = "fountain-lang"`. `formatSats(n, locale)`.
@@ -1203,13 +1284,6 @@ false).
   freeze math as maintenance. `StreakFreeze.ranges` / `freezeRanges()` keep
   earlier closed windows. Pressing pour on a dry day holds the streak without
   paying sats or spending grace.
-
-### Migrations
-- `0023_grace_token.sql`: `faucet_drinkers.grace_token boolean`.
-- `0024_grace_backfill.sql`: `faucet_pool.grace_backfilled boolean`,
-  `streak_freeze_log jsonb`.
-- `0025_dry_freeze.sql`: `faucet_pool.spring_dry_from text`,
-  `spring_dry_log jsonb`.
 
 ## [1.3] - 2026-09-01
 
