@@ -16,6 +16,45 @@ function ChangelogPage() {
         fountain.
       </p>
 
+      <LegalSection title="1.7.9 — 14 December 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            Same pours, same bands, same odds, same jackpot, same limits, same
+            streaks, same badges. This one is only about how the fountain
+            looks.
+          </li>
+          <li>
+            A new fountain, drawn by hand in Illustrator by{" "}
+            <a
+              href="https://nostr.com/profile/ff18165afde00852d49a4e1316c981c7af0164c1810c0bc0fe41d361dd7ca7f0"
+              target="_blank"
+              rel="noreferrer"
+              className="text-gold underline-offset-2 hover:underline"
+            >
+              @GoldfishThumb1
+            </a>{" "}
+            on Nostr. Three gold tiers, real depth, and gold water falling
+            from one bowl into the next.
+          </li>
+          <li>
+            The water moves: light runs down each falling sheet and ripples
+            spread where it lands.
+          </li>
+          <li>
+            While you claim, the water runs a little faster and coins spill
+            over the top basin and tumble down the tiers with it. The rest of
+            the time there are no coins, just the water.
+          </li>
+          <li>
+            When the spring is dry, the water and the pools fade away and the
+            bowls stand empty until it fills again.
+          </li>
+          <li>
+            If your device is set to reduce motion, the fountain stands still.
+          </li>
+        </ul>
+      </LegalSection>
+
       <LegalSection title="1.7.8 — 14 December 2026">
         <ul className="list-disc space-y-1 pl-5">
           <li>

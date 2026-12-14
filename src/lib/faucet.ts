@@ -55,7 +55,7 @@ export const REF_TTL_MS = 30 * 86_400_000;
  * Not the version of the terms or the privacy notice: those carry their own,
  * paired with an effective date, and must only move when the text does.
  */
-export const APP_VERSION = "1.7.8";
+export const APP_VERSION = "1.7.9";
 
 export const SITE_ORIGIN = "https://getfountainofyouth.net";
 /**
@@ -1593,9 +1593,4 @@ export function relativeTime(iso: string, now = Date.now()): string {
   if (hr < 24) return `${hr}h ago`;
   const day = Math.floor(hr / 24);
   return `${day}d ago`;
-}
-
-export function poolFill(balance: number): number {
-  const visualCap = 1_000_000;
-  return Math.max(0, Math.min(1, balance / visualCap));
 }
