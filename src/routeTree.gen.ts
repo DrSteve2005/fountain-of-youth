@@ -17,7 +17,9 @@ import { Route as FeedbackRouteImport } from './routes/feedback'
 import { Route as KnowRouteImport } from './routes/know'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as WalletRouteImport } from './routes/wallet'
 import { Route as ApiPotRouteImport } from './routes/api/pot'
+import { Route as ApiReconcileRouteImport } from './routes/api/reconcile'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -59,9 +61,19 @@ const TermsRoute = TermsRouteImport.update({
   path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WalletRoute = WalletRouteImport.update({
+  id: '/wallet',
+  path: '/wallet',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPotRoute = ApiPotRouteImport.update({
   id: '/api/pot',
   path: '/api/pot',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiReconcileRoute = ApiReconcileRouteImport.update({
+  id: '/api/reconcile',
+  path: '/api/reconcile',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -74,7 +86,9 @@ export interface FileRoutesByFullPath {
   '/know': typeof KnowRoute
   '/privacy': typeof PrivacyRoute
   '/terms': typeof TermsRoute
+  '/wallet': typeof WalletRoute
   '/api/pot': typeof ApiPotRoute
+  '/api/reconcile': typeof ApiReconcileRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -85,7 +99,9 @@ export interface FileRoutesByTo {
   '/know': typeof KnowRoute
   '/privacy': typeof PrivacyRoute
   '/terms': typeof TermsRoute
+  '/wallet': typeof WalletRoute
   '/api/pot': typeof ApiPotRoute
+  '/api/reconcile': typeof ApiReconcileRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -97,7 +113,9 @@ export interface FileRoutesById {
   '/know': typeof KnowRoute
   '/privacy': typeof PrivacyRoute
   '/terms': typeof TermsRoute
+  '/wallet': typeof WalletRoute
   '/api/pot': typeof ApiPotRoute
+  '/api/reconcile': typeof ApiReconcileRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -110,7 +128,9 @@ export interface FileRouteTypes {
     | '/know'
     | '/privacy'
     | '/terms'
+    | '/wallet'
     | '/api/pot'
+    | '/api/reconcile'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -121,7 +141,9 @@ export interface FileRouteTypes {
     | '/know'
     | '/privacy'
     | '/terms'
+    | '/wallet'
     | '/api/pot'
+    | '/api/reconcile'
   id:
     | '__root__'
     | '/'
@@ -132,7 +154,9 @@ export interface FileRouteTypes {
     | '/know'
     | '/privacy'
     | '/terms'
+    | '/wallet'
     | '/api/pot'
+    | '/api/reconcile'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -144,7 +168,9 @@ export interface RootRouteChildren {
   KnowRoute: typeof KnowRoute
   PrivacyRoute: typeof PrivacyRoute
   TermsRoute: typeof TermsRoute
+  WalletRoute: typeof WalletRoute
   ApiPotRoute: typeof ApiPotRoute
+  ApiReconcileRoute: typeof ApiReconcileRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -205,11 +231,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/wallet': {
+      id: '/wallet'
+      path: '/wallet'
+      fullPath: '/wallet'
+      preLoaderRoute: typeof WalletRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/pot': {
       id: '/api/pot'
       path: '/api/pot'
       fullPath: '/api/pot'
       preLoaderRoute: typeof ApiPotRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/reconcile': {
+      id: '/api/reconcile'
+      path: '/api/reconcile'
+      fullPath: '/api/reconcile'
+      preLoaderRoute: typeof ApiReconcileRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -224,7 +264,9 @@ const rootRouteChildren: RootRouteChildren = {
   KnowRoute: KnowRoute,
   PrivacyRoute: PrivacyRoute,
   TermsRoute: TermsRoute,
+  WalletRoute: WalletRoute,
   ApiPotRoute: ApiPotRoute,
+  ApiReconcileRoute: ApiReconcileRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

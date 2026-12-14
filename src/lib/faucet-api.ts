@@ -4,8 +4,6 @@ import { getSql, type Sql } from "@/lib/db";
 import { GEO_BLOCKED_MESSAGE, isBlockedCountry } from "@/lib/geo-block";
 import {
   COOLDOWN_MS,
-  DEST_COOLDOWN_MS,
-  IP_COOLDOWN_MS,
   IP_DRINKS_PER_DAY,
   FARM_ADDRESS_CAP,
   FARM_WINDOW_MS,
@@ -31,6 +29,8 @@ import {
   dailyPourBudget,
   dailyCapApplies,
   jackpotSatsForPot,
+  advertisedJackpotSats,
+  pourableSats,
   payoutBoostPct,
   liveStreak,
   type KeeperWatch,
@@ -75,7 +75,6 @@ import {
   utcShift,
   utcYesterday,
   isStrongKeeperPhrase,
-  type AnimalTier,
   type ClaimResult,
   type DepositInvoice,
   type DonorEntry,
@@ -677,7 +676,7 @@ async function undoOneDrinkHallow(sql: Sql): Promise<void> {
       select hallow_one_undone from faucet_pool where id = 1
     `
   )[0];
-  if (Boolean(flagged?.hallow_one_undone)) return;
+  if (flagged?.hallow_one_undone) return;
   const marked = await sql<{ destination_hash: string }>`
     select destination_hash from faucet_drinkers where is_hallow = true
   `;
@@ -706,7 +705,7 @@ async function stripHallowOutsideOctober(sql: Sql): Promise<void> {
       select hallow_october_only from faucet_pool where id = 1
     `
   )[0];
-  if (Boolean(flagged?.hallow_october_only)) return;
+  if (flagged?.hallow_october_only) return;
   const marked = await sql<{ destination_hash: string }>`
     select destination_hash from faucet_drinkers where is_hallow = true
   `;
@@ -774,7 +773,7 @@ async function stripHallowWithoutPaidRun(sql: Sql): Promise<void> {
       select hallow_paid_only from faucet_pool where id = 1
     `
   )[0];
-  if (Boolean(flagged?.hallow_paid_only)) return;
+  if (flagged?.hallow_paid_only) return;
   const marked = await sql<{ destination_hash: string }>`
     select destination_hash from faucet_drinkers where is_hallow = true
   `;
@@ -802,7 +801,7 @@ async function grantOctoberHallow(sql: Sql): Promise<void> {
       select hallow_october_grant from faucet_pool where id = 1
     `
   )[0];
-  if (Boolean(flagged?.hallow_october_grant)) return;
+  if (flagged?.hallow_october_grant) return;
   const drinkers = await sql<{
     destination_hash: string;
     current_streak: number;
@@ -842,7 +841,7 @@ async function backfillGraceOnce(sql: Sql): Promise<void> {
       select grace_backfilled from faucet_pool where id = 1
     `
   )[0];
-  if (Boolean(flagged?.grace_backfilled)) return;
+  if (flagged?.grace_backfilled) return;
 
   // readFreeze, not loadFreeze: this runs inside ensureSchemaOnce, and
   // loadFreeze awaits ensureSchemaOnce, so it would wait on itself forever.
@@ -1935,22 +1934,32 @@ async function ensureDryFreezeSchema(sql: Sql): Promise<void> {
   `);
 }
 
-/** Empty or wallet-low days freeze streaks for everyone, visit or not. */
+/**
+ * Empty or wallet-low days freeze streaks for everyone, visit or not.
+ *
+ * Dry means the spring cannot pour, so it is judged on pourableSats — the pot
+ * record capped at the wallet's last known balance — not on the record alone.
+ * A wallet emptied outside the faucet leaves the record full; judged on the
+ * record, that day never counted as dry and streaks broke over sats nobody
+ * could drink. A wallet copy that is wrong for one reading opens a window the
+ * next good reading closes: at worst it spares a streak a day, never breaks one.
+ */
 async function syncSpringFromPool(sql: Sql): Promise<void> {
   const row = (
     await sql<{
       balance_sats: number;
       wallet_kind: string | null;
+      wallet_sats: number | null;
       spring_dry_from: string | null;
       spring_dry_log: unknown;
     }>`
-      select balance_sats, wallet_kind, spring_dry_from, spring_dry_log
+      select balance_sats, wallet_kind, wallet_sats, spring_dry_from, spring_dry_log
       from faucet_pool
       where id = 1
     `
   )[0];
   if (!row || !asWalletKind(row.wallet_kind)) return;
-  const balance = Number(row.balance_sats);
+  const balance = pourableSats(Number(row.balance_sats), Number(row.wallet_sats ?? 0));
   const today = utcDateString();
   if (balance < MIN_CLAIM_SATS) {
     if (!row.spring_dry_from) {
@@ -2310,9 +2319,11 @@ const WALLET_FRESH_MS = 45_000;
  * Deliberately does not touch balance_sats. The keeper's refresh button lowers
  * the pot to match a wallet holding less than the pot, because a person is
  * there to see it happen; doing that unattended would let one bad answer from
- * the wallet shrink the pot for good. The pour path already pays no more than
- * the wallet holds, and the figures on the page are capped at it too, so a
- * stale copy misreports the pot without ever overspending it.
+ * the wallet shrink the pot for good. Instead the callers show pourableSats —
+ * the record capped at this balance — and judge dry on the same figure, so a
+ * wallet emptied outside the faucet shows as an empty pot within one window,
+ * and a wrong answer is undone by the next one. The pour path asks the wallet
+ * itself before paying, so neither figure can make it overspend.
  */
 async function refreshWalletIfStale(
   stampedAt: string | Date | null,
@@ -2341,7 +2352,6 @@ async function readPool(): Promise<FaucetState> {
   // the milestone badges are assigned after a pour lands, the donor board is
   // rebuilt when a fill is credited, and open tips are settled by the payer's
   // own polling and by the scheduled /api/reconcile run.
-  await syncSpringFromPool(sql);
 
   const pools = await sql<PoolRow>`
     select
@@ -2368,15 +2378,16 @@ async function readPool(): Promise<FaucetState> {
 
   const walletKind = asWalletKind(pool.wallet_kind);
   const walletConnected = walletKind !== null;
-  const balance = walletConnected ? Number(pool.balance_sats) : 0;
   const live = walletConnected
     ? await refreshWalletIfStale(pool.wallet_sats_at ?? null)
     : null;
   const walletSats = live ?? Number(pool.wallet_sats ?? 0);
-  const payable =
-    walletConnected && walletSats >= MIN_CLAIM_SATS
-      ? Math.min(balance, walletSats)
-      : balance;
+  // The pot as the spring can pour it, not as the record claims it. The
+  // record alone cannot see sats that left the wallet some other way.
+  const balance = walletConnected ? pourableSats(Number(pool.balance_sats), walletSats) : 0;
+  // After the wallet read, so a wallet found empty just now opens the dry
+  // window (and holds streaks) on this same read rather than the next one.
+  await syncSpringFromPool(sql);
 
   const rows = await sql<ClaimRow>`
     select
@@ -2441,8 +2452,7 @@ async function readPool(): Promise<FaucetState> {
     recent,
     walletConnected,
     walletKind,
-    jackpotSats:
-      walletConnected && dayPaid.jackpots < 1 ? jackpotSatsForPot(payable) : 0,
+    jackpotSats: walletConnected && dayPaid.jackpots < 1 ? advertisedJackpotSats(balance) : 0,
     boardSats: boards.boardSats,
     boardStreak: boards.boardStreak,
     boardGuides: boards.boardGuides,
@@ -2522,15 +2532,15 @@ async function loadPublicPot(): Promise<PublicPot> {
   if (!pool) return { ...EMPTY_POT, updatedAt: new Date().toISOString() };
   const walletKind = asWalletKind(pool.wallet_kind);
   const walletConnected = walletKind !== null;
-  const balance = walletConnected ? Number(pool.balance_sats) : 0;
   const live = walletConnected
     ? await refreshWalletIfStale(pool.wallet_sats_at ?? null)
     : null;
   const walletSats = live ?? Number(pool.wallet_sats ?? 0);
-  const payable =
-    walletConnected && walletSats >= MIN_CLAIM_SATS
-      ? Math.min(balance, walletSats)
-      : balance;
+  // Same figure the home page shows: the record, capped at the wallet.
+  const balance = walletConnected ? pourableSats(Number(pool.balance_sats), walletSats) : 0;
+  // The paths that move the record sync the dry window themselves; what can
+  // change here is the wallet, so re-sync only when it was just read.
+  if (live !== null) await syncSpringFromPool(sql);
   const maintenance = Boolean(pool.maintenance);
   const sealed = !walletConnected;
   const dry = !sealed && balance < MIN_CLAIM_SATS;
@@ -2541,8 +2551,7 @@ async function loadPublicPot(): Promise<PublicPot> {
   const dayPaid = await todayPaidSats(sql);
   return {
     balance,
-    jackpotSats:
-      walletConnected && dayPaid.jackpots < 1 ? jackpotSatsForPot(payable) : 0,
+    jackpotSats: walletConnected && dayPaid.jackpots < 1 ? advertisedJackpotSats(balance) : 0,
     claimCount: Number(paid[0]?.n ?? 0),
     flowing: !sealed && !dry && !maintenance,
     sealed,
@@ -3058,6 +3067,9 @@ export const claimSats = createServerFn({ method: "POST" })
     const payable = Math.min(budget, liveWallet);
     await syncSpringFromPool(sql);
     if (payable < MIN_CLAIM_SATS) {
+      // Dry from the drinker's side: the pot record has sats, the wallet does
+      // not. Counted with the other dry turn-aways so the keeper sees it.
+      await noteRefusal(sql, "spring_dry");
       return holdStreakForCap(
         sql,
         destHash,

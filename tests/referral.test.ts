@@ -8,7 +8,7 @@ import {
   makeRefCode,
   nextGuideLevel,
   parseRefCode,
-} from "./faucet.ts";
+} from "../src/lib/faucet.ts";
 
 describe("guideTier", () => {
   it("has no badge before the first invite", () => {

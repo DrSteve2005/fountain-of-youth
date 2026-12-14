@@ -9,7 +9,7 @@ import {
   xmasPaidRun,
   xmasProgress,
   xmasRefillSats,
-} from "./faucet.ts";
+} from "../src/lib/faucet.ts";
 
 describe("Winter Lights window", () => {
   it("runs 1 to 25 December, UTC, both ends included", () => {

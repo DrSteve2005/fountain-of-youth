@@ -55,7 +55,7 @@ export const REF_TTL_MS = 30 * 86_400_000;
  * Not the version of the terms or the privacy notice: those carry their own,
  * paired with an effective date, and must only move when the text does.
  */
-export const APP_VERSION = "1.7.7";
+export const APP_VERSION = "1.7.8";
 
 export const SITE_ORIGIN = "https://getfountainofyouth.net";
 /**
@@ -440,6 +440,40 @@ export function pourSchedule(potSats: number): PourBand[] {
 
 export function jackpotSatsForPot(potSats: number): number {
   return pourSchedule(potSats)[0]!.min;
+}
+
+/**
+ * The pot as the spring can actually pour it: the faucet's own record of the
+ * pot (`balance_sats`), capped at what the connected wallet holds.
+ *
+ * The record is kept by arithmetic — fills add, pours and routing fees take
+ * away — so it cannot see sats that leave the wallet any other way: something
+ * spent straight from the wallet, a drain on the wallet host, fees from before
+ * they were counted. Then the record claims sats the wallet no longer has.
+ * Every pour already asks the wallet before paying, so nothing is overspent,
+ * but a figure built on the record alone shows a pot the spring cannot pour.
+ *
+ * Sats in the wallet beyond the record were never committed to the pot (the
+ * keeper's own sats, a top-up not yet committed), so the record stays the
+ * ceiling. The record itself is never rewritten from here: only the keeper's
+ * refresh lowers it, so one wrong answer from the wallet moves this figure for
+ * one reading and not for good.
+ *
+ * Anything that is not a finite, positive number counts as zero.
+ */
+export function pourableSats(recordSats: number, walletSats: number): number {
+  const record = Number.isFinite(recordSats) ? Math.max(0, Math.floor(recordSats)) : 0;
+  const wallet = Number.isFinite(walletSats) ? Math.max(0, Math.floor(walletSats)) : 0;
+  return Math.min(record, wallet);
+}
+
+/**
+ * The jackpot to advertise for a pot. Nothing at all once the pot is below one
+ * minimum pour: the schedule's floor would otherwise advertise a jackpot from a
+ * spring that cannot pay one.
+ */
+export function advertisedJackpotSats(pourable: number): number {
+  return pourable >= MIN_CLAIM_SATS ? jackpotSatsForPot(pourable) : 0;
 }
 
 /**
