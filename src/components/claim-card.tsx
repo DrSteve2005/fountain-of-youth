@@ -37,7 +37,7 @@ import {
   XMAS_STREAK_DAYS,
   type ClaimOk,
 } from "@/lib/faucet";
-import { addressFieldInvalid } from "@/lib/copy";
+import { addressFieldInvalid } from "@/lib/i18n/copy";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 

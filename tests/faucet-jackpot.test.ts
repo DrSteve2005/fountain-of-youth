@@ -6,7 +6,7 @@ import {
   JACKPOT_STREAK_CAP,
   jackpotBoostPct,
   jackpotChance,
-} from "./faucet.ts";
+} from "../src/lib/faucet.ts";
 
 const MAX_STREAK = Math.round((JACKPOT_STREAK_CAP * 100) / 1);
 

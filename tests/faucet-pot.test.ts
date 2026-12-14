@@ -5,7 +5,7 @@ import {
   advertisedJackpotSats,
   jackpotSatsForPot,
   pourableSats,
-} from "./faucet.ts";
+} from "../src/lib/faucet.ts";
 
 describe("pourableSats", () => {
   it("shows the wallet when it holds less than the record", () => {

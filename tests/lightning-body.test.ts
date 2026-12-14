@@ -10,7 +10,7 @@ import {
   lnurlProblem,
   parseLightningBody,
   payFailureMessage,
-} from "./lightning-body.ts";
+} from "../src/lib/lightning-body.ts";
 
 describe("lightning host bodies", () => {
   it("parses JSON and a BOM-prefixed body", () => {

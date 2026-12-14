@@ -20,7 +20,7 @@ import {
   releaseLevel,
   rollPour,
   type PourMark,
-} from "./faucet.ts";
+} from "../src/lib/faucet.ts";
 
 /** A fixed UTC day, so these tests do not depend on when they are run. */
 const DAY_START = Date.UTC(2026, 11, 4, 0, 0, 0);

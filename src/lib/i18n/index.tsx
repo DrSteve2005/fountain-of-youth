@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { LANG_KEY, type Lang } from "@/lib/faucet";
-import { errorKey, fill, localeFor, lookup } from "@/lib/copy";
+import { errorKey, fill, localeFor, lookup } from "@/lib/i18n/copy";
 
 type I18n = {
   lang: Lang;

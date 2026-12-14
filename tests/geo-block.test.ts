@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { BLOCKED_COUNTRIES, GEO_BLOCKED_MESSAGE, isBlockedCountry } from "./geo-block.ts";
+import { BLOCKED_COUNTRIES, GEO_BLOCKED_MESSAGE, isBlockedCountry } from "../src/lib/geo-block.ts";
 
 describe("isBlockedCountry", () => {
   it("blocks Russia and North Korea by default", () => {

@@ -26,7 +26,7 @@ import {
   streakRestoreTarget,
   withDryFreeze,
   type StreakFreeze,
-} from "./faucet.ts";
+} from "../src/lib/faucet.ts";
 
 function noon(day: string): Date {
   return new Date(`${day}T12:00:00.000Z`);

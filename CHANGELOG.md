@@ -162,6 +162,29 @@ jackpot, the dry window opens, and `balance_sats` is still 5,000.
   releases on the record.
 - The keeper panel's "in wallet · committed" line still shows both raw figures.
 
+### Repository
+Files moved; no function, export or translation key renamed. Older entries
+keep the paths they were written with.
+
+- Every test lives in `tests/`: the nine `src/lib/*.test.ts` and
+  `scripts/migration-plan.test.mjs`. `npm test` runs the whole folder, which
+  adds `faucet-jackpot.test.ts` and `faucet-xmas.test.ts`: both passed but had
+  never been in the script. 144 tests, up from 127. `tsconfig.json` includes
+  `tests/` so the typecheck still covers them.
+- Translations live in `src/lib/i18n/`, one file per language: `en.ts`,
+  `es.ts`, `ms.ts`, `de.ts`, `sv.ts`. `copy.ts` keeps `lookup`, `fill`,
+  `errorKey` and the error map; `index.tsx` is the old `i18n.tsx`, so
+  `@/lib/i18n` imports are unchanged. English and Spanish came out of
+  `copy.ts`; all 306 keys in all five tables were checked identical before and
+  after.
+- `src/routeTree.gen.ts` regenerated. The committed copy predated `/wallet` and
+  `/api/reconcile`, so `npm run typecheck` failed on a clean clone; it passes
+  now.
+- `npm run lint` passes: five `if (Boolean(x))` became `if (x)` in the one-time
+  backfill guards, and three unused imports are gone from `faucet-api.ts`.
+- README: languages, stack (`pg`, not Kysely), `CRON_SECRET`, a project map,
+  and the check commands.
+
 ## [1.7.7] - 2026-12-13
 
 Less data out of the database per page view, ahead of the 5 GB monthly

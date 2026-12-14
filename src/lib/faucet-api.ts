@@ -4,8 +4,6 @@ import { getSql, type Sql } from "@/lib/db";
 import { GEO_BLOCKED_MESSAGE, isBlockedCountry } from "@/lib/geo-block";
 import {
   COOLDOWN_MS,
-  DEST_COOLDOWN_MS,
-  IP_COOLDOWN_MS,
   IP_DRINKS_PER_DAY,
   FARM_ADDRESS_CAP,
   FARM_WINDOW_MS,
@@ -77,7 +75,6 @@ import {
   utcShift,
   utcYesterday,
   isStrongKeeperPhrase,
-  type AnimalTier,
   type ClaimResult,
   type DepositInvoice,
   type DonorEntry,
@@ -679,7 +676,7 @@ async function undoOneDrinkHallow(sql: Sql): Promise<void> {
       select hallow_one_undone from faucet_pool where id = 1
     `
   )[0];
-  if (Boolean(flagged?.hallow_one_undone)) return;
+  if (flagged?.hallow_one_undone) return;
   const marked = await sql<{ destination_hash: string }>`
     select destination_hash from faucet_drinkers where is_hallow = true
   `;
@@ -708,7 +705,7 @@ async function stripHallowOutsideOctober(sql: Sql): Promise<void> {
       select hallow_october_only from faucet_pool where id = 1
     `
   )[0];
-  if (Boolean(flagged?.hallow_october_only)) return;
+  if (flagged?.hallow_october_only) return;
   const marked = await sql<{ destination_hash: string }>`
     select destination_hash from faucet_drinkers where is_hallow = true
   `;
@@ -776,7 +773,7 @@ async function stripHallowWithoutPaidRun(sql: Sql): Promise<void> {
       select hallow_paid_only from faucet_pool where id = 1
     `
   )[0];
-  if (Boolean(flagged?.hallow_paid_only)) return;
+  if (flagged?.hallow_paid_only) return;
   const marked = await sql<{ destination_hash: string }>`
     select destination_hash from faucet_drinkers where is_hallow = true
   `;
@@ -804,7 +801,7 @@ async function grantOctoberHallow(sql: Sql): Promise<void> {
       select hallow_october_grant from faucet_pool where id = 1
     `
   )[0];
-  if (Boolean(flagged?.hallow_october_grant)) return;
+  if (flagged?.hallow_october_grant) return;
   const drinkers = await sql<{
     destination_hash: string;
     current_streak: number;
@@ -844,7 +841,7 @@ async function backfillGraceOnce(sql: Sql): Promise<void> {
       select grace_backfilled from faucet_pool where id = 1
     `
   )[0];
-  if (Boolean(flagged?.grace_backfilled)) return;
+  if (flagged?.grace_backfilled) return;
 
   // readFreeze, not loadFreeze: this runs inside ensureSchemaOnce, and
   // loadFreeze awaits ensureSchemaOnce, so it would wait on itself forever.
