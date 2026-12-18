@@ -24,7 +24,9 @@ import {
   asPourTier,
   classifyDestination,
   donorTier,
+  isBareLnurl,
   isClaimableLightning,
+  LNURL_KNOWN_BEFORE,
   jackpotBoostPct,
   dailyPourBudget,
   dailyCapApplies,
@@ -33,6 +35,7 @@ import {
   pourableSats,
   payoutBoostPct,
   liveStreak,
+  longestStreakFromDays,
   type KeeperWatch,
   type WatchCluster,
   type WatchDay,
@@ -125,6 +128,7 @@ type DrinkerRow = {
   total_sats: number;
   drink_count: number;
   current_streak: number;
+  longest_streak?: number | null;
   last_drink_utc: string | null;
   is_legacy: boolean;
   legacy_rank: number | null;
@@ -522,6 +526,7 @@ async function ensureSchemaOnce(sql: Sql): Promise<void> {
     await ensureDayLockSchema(sql);
     await ensureMaintenanceSchema(sql);
     await ensureDryFreezeSchema(sql);
+    await ensureLongestStreakSchema(sql);
     await ensureFillBlockSchema(sql);
     await ensureFarmForgiveSchema(sql);
     await ensureRefusalSchema(sql);
@@ -1735,17 +1740,18 @@ async function creditReconciledPour(
   await sql`
     insert into faucet_drinkers (
       destination_hash, destination_mask, total_sats, drink_count,
-      current_streak, last_drink_utc, grace_token
+      current_streak, longest_streak, last_drink_utc, grace_token
     )
     values (
       ${row.destination_hash}, ${row.destination_mask}, ${Number(row.amount_sats)},
-      ${1}, ${rolled.streak}, ${drinkUtc}, ${rolled.graceToken}
+      ${1}, ${rolled.streak}, ${rolled.streak}, ${drinkUtc}, ${rolled.graceToken}
     )
     on conflict (destination_hash) do update set
       destination_mask = excluded.destination_mask,
       total_sats = faucet_drinkers.total_sats + excluded.total_sats,
       drink_count = faucet_drinkers.drink_count + 1,
       current_streak = excluded.current_streak,
+      longest_streak = greatest(faucet_drinkers.longest_streak, excluded.current_streak),
       last_drink_utc = excluded.last_drink_utc,
       grace_token = excluded.grace_token,
       updated_at = now()
@@ -1932,6 +1938,63 @@ async function ensureDryFreezeSchema(sql: Sql): Promise<void> {
   await sql.query(`
     alter table faucet_pool add column if not exists spring_dry_log jsonb not null default '[]'::jsonb
   `);
+}
+
+/** Best run per address. Migration 0035 does the same DDL. */
+async function ensureLongestStreakSchema(sql: Sql): Promise<void> {
+  await sql.query(
+    "alter table faucet_drinkers add column if not exists longest_streak integer not null default 0",
+  );
+  await sql.query(
+    "alter table faucet_pool add column if not exists longest_backfilled boolean not null default false",
+  );
+  await backfillLongestStreakOnce(sql);
+}
+
+/**
+ * Give everyone who drank before the column existed their best run. One read,
+ * grouped in SQL, and one write. `greatest` throughout, so running twice, or
+ * next to a live pour, can only ever leave the higher number.
+ */
+async function backfillLongestStreakOnce(sql: Sql): Promise<void> {
+  const flagged = (
+    await sql<{ longest_backfilled: boolean | null }>`
+      select longest_backfilled from faucet_pool where id = 1
+    `
+  )[0];
+  if (!flagged || flagged.longest_backfilled) return;
+
+  // readFreeze, not loadFreeze, for the reason given in backfillGraceOnce.
+  const { freeze } = await readFreeze(sql);
+  const rows = await sql<{ destination_hash: string; days: string }>`
+    select
+      destination_hash,
+      string_agg(
+        distinct to_char(created_at at time zone 'utc', 'YYYY-MM-DD'), ','
+      ) as days
+    from faucet_claims
+    where paid = true and destination_hash is not null
+    group by destination_hash
+  `;
+  const best = rows.map((row) => ({
+    hash: row.destination_hash,
+    best: longestStreakFromDays(row.days.split(","), freeze),
+  }));
+  await sql`
+    update faucet_drinkers
+    set longest_streak = greatest(longest_streak, current_streak)
+    where current_streak > longest_streak
+  `;
+  await sql`
+    update faucet_drinkers d
+    set longest_streak = x.best
+    from jsonb_to_recordset(${JSON.stringify(best)}::text::jsonb)
+      as x(hash text, best integer)
+    where d.destination_hash = x.hash and x.best > d.longest_streak
+  `;
+  await sql`
+    update faucet_pool set longest_backfilled = true where id = 1
+  `;
 }
 
 /**
@@ -2573,6 +2636,7 @@ export const lookupDrinker = createServerFn({ method: "POST" })
       mask: "",
       username: null,
       streak: 0,
+      longestStreak: 0,
       totalSats: 0,
       drinks: 0,
       tier: "shrimp",
@@ -2597,7 +2661,7 @@ export const lookupDrinker = createServerFn({ method: "POST" })
     const destHash = await lightning.sha256Hex(`dest:${destNorm}`);
     const row = (
       await sql<DrinkerRow>`
-      select destination_mask, username, total_sats, drink_count, current_streak, last_drink_utc,
+      select destination_mask, username, total_sats, drink_count, current_streak, longest_streak, last_drink_utc,
              is_legacy, legacy_rank, is_pour_500, is_pour_1000, grace_token, is_hallow, is_xmas,
              greatest(
                (select max(c.created_at) from faucet_claims c
@@ -2626,6 +2690,7 @@ export const lookupDrinker = createServerFn({ method: "POST" })
       mask: row.destination_mask,
       username: row.username?.trim() || null,
       streak,
+      longestStreak: Math.max(Number(row.longest_streak ?? 0), streak),
       totalSats: total,
       drinks: Number(row.drink_count),
       tier: animalTier(total),
@@ -2670,6 +2735,7 @@ async function ensureRefusalSchema(sql: Sql): Promise<void> {
 type RefusalReason =
   | "farm_closed"
   | "fresh_closed"
+  | "lnurl_closed"
   | "ip_day_limit"
   | "dest_day_limit"
   | "token_cooldown"
@@ -2706,6 +2772,41 @@ async function ensureFarmForgiveSchema(sql: Sql): Promise<void> {
 }
 const FRESH_CLOSED =
   "The spring has paid enough first drinks today. Come back tomorrow, or drink from one that already knows it.";
+
+const LNURL_CLOSED =
+  "New drinkers need a Lightning address like you@wallet.com. Your wallet shows one under Receive.";
+
+/**
+ * True when this is a raw LNURL code the spring did not already know before
+ * `LNURL_KNOWN_BEFORE`. Legacy and Haunting marks count as known: both closed
+ * before then, and some of those drinkers came back from an export without
+ * their old claims. A name@host address never reaches the database here.
+ */
+async function lnurlClosed(
+  sql: Sql,
+  destination: string,
+  destHash: string,
+): Promise<boolean> {
+  if (!isBareLnurl(destination)) return false;
+  const row = (
+    await sql<{ known: boolean }>`
+      select (
+        exists (
+          select 1 from faucet_claims
+          where paid = true
+            and destination_hash = ${destHash}
+            and created_at < ${LNURL_KNOWN_BEFORE}
+        )
+        or exists (
+          select 1 from faucet_drinkers
+          where destination_hash = ${destHash}
+            and (is_legacy or is_hallow)
+        )
+      ) as known
+    `
+  )[0];
+  return !row?.known;
+}
 
 async function freshPaidSats(sql: Sql, dayStart: Date): Promise<number> {
   const row = (
@@ -2807,6 +2908,11 @@ export const createChallenge = createServerFn({ method: "POST" })
         const destHash = await lightning.sha256Hex(
           `dest:${destination.toLowerCase()}`,
         );
+        // Asked before the puzzle, so nobody solves one only to be refused.
+        if (await lnurlClosed(sql, destination, destHash)) {
+          await noteRefusal(sql, "lnurl_closed");
+          return { ok: false, error: LNURL_CLOSED };
+        }
         const farm = await farmMark(sql, ipHash, destHash);
         if (farm.fresh && farm.siblings >= FARM_ADDRESS_CAP) {
           await noteRefusal(sql, "farm_closed");
@@ -2926,6 +3032,12 @@ export const claimSats = createServerFn({ method: "POST" })
     const ipHash = await lightning.sha256Hex(`ip:${ip}`);
     const tokenHash = await hashToken(data.claimToken);
     const dayStart = utcDayStart();
+    // The check that counts. The one in createChallenge is a courtesy: a script
+    // can ask for a puzzle without naming an address.
+    if (await lnurlClosed(sql, data.destination, destHash)) {
+      await noteRefusal(sql, "lnurl_closed");
+      return { ok: false, error: LNURL_CLOSED };
+    }
     const lastToken = await sql<{ created_at: Date | string }>`
       select created_at from faucet_claims
       where claim_token_hash = ${tokenHash}
@@ -3270,14 +3382,15 @@ export const claimSats = createServerFn({ method: "POST" })
     await sql`
       insert into faucet_drinkers (
         destination_hash, destination_mask, total_sats, drink_count,
-        current_streak, last_drink_utc, grace_token
+        current_streak, longest_streak, last_drink_utc, grace_token
       )
-      values (${destHash}, ${mask}, ${amount}, ${1}, ${streak}, ${today}, ${rolledStreak.graceToken})
+      values (${destHash}, ${mask}, ${amount}, ${1}, ${streak}, ${streak}, ${today}, ${rolledStreak.graceToken})
       on conflict (destination_hash) do update set
         destination_mask = excluded.destination_mask,
         total_sats = faucet_drinkers.total_sats + excluded.total_sats,
         drink_count = faucet_drinkers.drink_count + 1,
         current_streak = excluded.current_streak,
+        longest_streak = greatest(faucet_drinkers.longest_streak, excluded.current_streak),
         last_drink_utc = excluded.last_drink_utc,
         grace_token = excluded.grace_token,
         updated_at = now()

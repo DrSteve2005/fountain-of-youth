@@ -41,6 +41,19 @@ export const sv: Dict = {
   "stats.poured": "Utdelat",
   "stats.drips": "Klunkar",
   "stats.dripsHint": "Betalda Lightning-klunkar",
+  "stats.yours": "Din statistik",
+  "stats.streak": "Svit",
+  "stats.longest": "Längsta svit",
+  "stats.total": "Totalt",
+  "stats.pours": "Klunkar",
+  "stats.sip": "Klunkbonus",
+  "stats.jackpot": "Jackpotchans",
+  "stats.oneIn": "1 på {n}",
+  "stats.jackpotWon": "Vunnen i dag",
+  "stats.hint":
+    "Skriv in din Lightning-adress för att se dina sviter, totaler och märken.",
+  "stats.none":
+    "Inga betalda klunkar på den här adressen än. Din statistik börjar med den första, och jackpotten öppnar från den andra.",
   "claim.title": "Drick",
   "claim.body":
     "En slumpad Lightning-klunk. Fullare källa, större klunkar och större jackpot. Sviter höjer klunken och jackpotchansen.",
@@ -50,7 +63,6 @@ export const sv: Dict = {
   "claim.boardName": "Namn på topplistan",
   "claim.optional": "valfritt",
   "claim.boardPlaceholder": "visas på topplistan",
-  "claim.streak": "Svit dag {n} · klunk +{sip}\u00a0% · jackpot +{boost}\u00a0%",
   "claim.streakWaiting": "Ingen svit · drick i dag för att starta en",
   "nav.wallet": "Skaffa en plånbok",
   "wallet.updated": "8 december 2026",
@@ -103,12 +115,6 @@ export const sv: Dict = {
   "pour.hallow":
     "Spökerimärke intjänat. Tre klunkar, ingen påfyllning. Det stannar bredvid ditt namn.",
   "pour.close": "Stäng",
-  "pour.remain": "{claimed} hämtat.",
-  "pour.legacyLine": "Bland de första som drack. Du har fått ett Legacy-märke.",
-  "pour.foundIt": "Hittad! Det märket stannar på topplistan.",
-  "pour.thousand": "Du drack den 1\u00a0000:e klunken. Det stannar på topplistan.",
-  "pour.boost": "Jackpot +{boost}\u00a0%",
-  "pour.sipBoost": "Klunk +{sip}\u00a0%",
   "claim.thousand": "1000:e",
   "claim.legacy": "Legacy",
   "mark.medal": "500:e klunken",
@@ -166,10 +172,10 @@ export const sv: Dict = {
     "Om mobilen dör, kommer du fortfarande åt mynten? Är svaret nej, fixa det innan stacken växer.",
   "faq.phoenix.title": "Jag använder Phoenix",
   "faq.phoenix.body":
-    "I Phoenix: Receive → Lightning address (eller LNURL). Kopiera strängen i stil med name@phoenixwallet.me. Inte en bolt11-faktura. Inte en on-chain-adress (bc1…). Inte en QR-kod för en faktura med fast belopp. Phoenix måste vara uppkopplad tillräckligt länge för att ta emot. Om klunken misslyckas, vänta och drick igen efter nedkylningen – dagens klunk räknas bara som använd om sats faktiskt kom fram.",
+    "I Phoenix: Receive → Lightning address. Kopiera strängen i stil med name@phoenixwallet.me. Inte en bolt11-faktura. Inte en on-chain-adress (bc1…). Inte en QR-kod för en faktura med fast belopp. Phoenix måste vara uppkopplad tillräckligt länge för att ta emot. Om klunken misslyckas, vänta och drick igen efter nedkylningen – dagens klunk räknas bara som använd om sats faktiskt kom fram.",
   "faq.wallets.title": "Vilka plånböcker fungerar?",
   "faq.wallets.body":
-    "Alla plånböcker som ger dig en Lightning-adress: Phoenix, Wallet of Satoshi, Alby, Zeus, Blink, Muun (Lightning-adress om den erbjuder en) och de flesta andra. On-chain-adresser för bitcoin får inget utbetalt.",
+    "Alla plånböcker som ger dig en Lightning-adress: Phoenix, Wallet of Satoshi, Alby, Zeus, Blink, Muun (Lightning-adress om den erbjuder en) och de flesta andra. On-chain-adresser för bitcoin får inget utbetalt. Nya drickare behöver formen namn@wallet.com. En ren LNURL-kod (lnurl1…) fungerar bara om den drack här före den 18 december 2026.",
   "faq.legacy.title": "Vad är Legacy?",
   "faq.legacy.body":
     "De 100 första unika betalda drickarna i den ursprungliga källan fick ett Legacy-märke. Den gruppen är stängd för gott, och inga nya Legacy-märken delas ut. Märken som överlevde ombyggnaden i november 2026 finns kvar på topplistan.",
@@ -304,7 +310,7 @@ export const sv: Dict = {
   "faq.guide.title": "Vad är guidemärket?",
   "faq.guide.body":
     "Efter din första betalda klunk visar dryckeskortet din inbjudningslänk. När någon tar sin första betalda klunk genom den räknas den personen för dig. Spejare vid 1, Guide vid 3, Stigfinnare vid 10, Kartograf vid 21. Det är bara ett märke: inga extra sats, inga bättre odds. Varje person räknas en gång, för en guide. En adress som redan har druckit räknas inte, och inte heller en klunk från en uppkoppling du själv har druckit från. Länken innehåller en slumpad kod, inte din adress. Inget konto.",
-  "faq.updated": "12 december 2026",
+  "faq.updated": "18 december 2026",
   "faq.maint.title": "Varför är källan stängd?",
   "faq.maint.body":
     "Väktaren stänger källan när den behöver arbete, till exempel en uppdatering av sajten eller en lagning av Lightning-kopplingen som betalar ut klunkarna. Drick och fyll på pausas tills den öppnar igen. Sviterna fryses de dagarna, så du förlorar ingen dag för att källan var stängd.",
@@ -323,7 +329,7 @@ export const sv: Dict = {
     "Du behöver en Lightning-adress som ser ut som en e-postadress: du@wallet.com. Klistra in den på startsidan och tryck på Drick. En betald klunk per Lightning-adress och UTC-dygn. Via ett delat wifi i ett hus kan man dricka två gånger om dagen, så att grannar inte blir utelåsta. Ett valfritt namn på topplistan (3–16 tecken) är offentligt om du väljer ett.",
   "faq.howMuch.title": "Hur mycket kan jag få?",
   "faq.howMuch.body":
-    "Slumpat. Golvet är 21 sats. En fullare källa ger en större klunk och en större jackpot. Jackpotten är 10\u00a0% av brunnen. Chansen är högre när priset är litet och lägre när det är enormt, så att en träff inte kan tömma en full källa. En jackpot per UTC-dygn. Ett dygn betalar ut ungefär 30\u00a0% av potten i vanliga klunkar och vilar sedan. Under 1\u00a0000 sats vilar dygnet inte. Jackpottar räknas inte in i det. En svit ger upp till +25\u00a0% på klunken och gör jackpotchansen upp till 1,5 gånger större.",
+    "Slumpat. Golvet är 21 sats. En fullare källa ger en större klunk och en större jackpot. Jackpotten är 10\u00a0% av brunnen. Chansen är högre när priset är litet och lägre när det är enormt, så att en träff inte kan tömma en full källa. Med upp till 16\u00a0000 sats i källan är den 5\u00a0% per klunk, 1 på 20. Vid 50\u00a0000 är den 1,6\u00a0%, vid 100\u00a0000 är den 0,8\u00a0%. Din första klunk kan inte vinna jackpotten, så att ingen kan jaga den med högar av nya adresser. Från och med den andra kan du. En jackpot per UTC-dygn. Ett dygn betalar ut ungefär 30\u00a0% av potten i vanliga klunkar och vilar sedan. Under 1\u00a0000 sats vilar dygnet inte. Jackpottar räknas inte in i det. En svit ger upp till +25\u00a0% på klunken och gör jackpotchansen upp till 1,5 gånger större.",
   "faq.streak.title": "Vad är en svit?",
   "faq.streak.body":
     "Drick flera dygn i rad (UTC) med samma Lightning-adress. Missar du en dag börjar den om – om du inte har en nådedag. Sju betalda dagar i rad ger en nådedag. En missad dag förbrukar den. Två missade dagar nollställer sviten ändå. Hade du redan sju dagar när det här infördes har du en. Dagar då källan är tom räknas inte som missade, även om du inte dyker upp. Om den vilar, tryck ändå på knappen för att hålla sviten utan sats.",
@@ -343,6 +349,8 @@ export const sv: Dict = {
     "Den här uppkopplingen har öppnat nog med nya adresser. Drick från en som redan känner källan.",
   "error.freshClosed":
     "Källan har betalat ut nog med första klunkar i dag. Kom tillbaka i morgon, eller drick från en adress som redan känner den.",
+  "error.lnurlClosed":
+    "Nya drickare behöver en Lightning-adress som du@wallet.com. Din plånbok visar den under Ta emot.",
   "error.puzzleLight": "Pusslet var för lätt. Försök med klunken igen.",
   "error.resting": "Fontänen vilar till i morgon.",
   "error.course": "Dagens källa har runnit ut. Kom tillbaka i morgon.",

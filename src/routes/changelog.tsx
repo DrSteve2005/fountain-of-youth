@@ -10,11 +10,51 @@ export const Route = createFileRoute("/changelog")({
 
 function ChangelogPage() {
   return (
-    <LegalPage kicker="the spring" title="Changelog" updated="14 December 2026">
+    <LegalPage kicker="the spring" title="Changelog" updated="18 December 2026">
       <p>
         What changed in public. No commit noise. The fountain is still a
         fountain.
       </p>
+
+      <LegalSection title="1.8.0 — 18 December 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            Same pours, same bands, same odds, same jackpot, same streaks, same
+            badges.
+          </li>
+          <li>
+            Your stats have their own place: the small chart icon at the top,
+            next to the language. Tap it, enter your address, and see your
+            streak, total sats, pours, boosts, badges, grace day and invite
+            link.
+          </li>
+          <li>
+            New in there: your longest streak. It is worked out from your paid
+            pours on record, so lose a streak and the record still stands.
+          </li>
+          <li>
+            The FAQ now gives the real jackpot chance for each size of pot, and
+            says plainly that a first drink cannot win it. Your stats show your
+            own chance on the next drink, like 1 in 16, or that today&apos;s
+            jackpot is already won. The odds themselves have not changed.
+          </li>
+          <li>
+            The drink card is only for drinking now: an address, a name and a
+            button. The card after a drink is shorter too: how much you got,
+            your streak and your invite link.
+          </li>
+          <li>
+            New drinkers now need a Lightning address like you@wallet.com. A
+            bare LNURL code (lnurl1…) no longer works for a first drink.
+            Someone was using piles of them to take nearly every pour, and
+            people kept arriving to a spring that was still filling.
+          </li>
+          <li>
+            If your LNURL code drank here before 18 December, nothing changes
+            for you.
+          </li>
+        </ul>
+      </LegalSection>
 
       <LegalSection title="1.7.9 — 14 December 2026">
         <ul className="list-disc space-y-1 pl-5">

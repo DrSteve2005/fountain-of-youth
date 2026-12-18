@@ -1,11 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   JACKPOT_MAX_CHANCE,
   JACKPOT_MIN_CHANCE,
   JACKPOT_STREAK_CAP,
   jackpotBoostPct,
   jackpotChance,
+  nextJackpotOneIn,
 } from "../src/lib/faucet.ts";
 
 const MAX_STREAK = Math.round((JACKPOT_STREAK_CAP * 100) / 1);
@@ -54,6 +56,39 @@ describe("jackpot streak boost", () => {
         const p = jackpotChance(streak, pot);
         assert.ok(p >= prev, `pot ${pot}: streak ${streak} dipped`);
         prev = p;
+      }
+    }
+  });
+});
+
+describe("the chance players are told", () => {
+  it("is the chance the next pour really rolls", () => {
+    assert.equal(nextJackpotOneIn(0, 8_000), 20);
+    assert.equal(nextJackpotOneIn(22, 8_000), Math.round(1 / jackpotChance(23, 8_000)));
+    assert.equal(nextJackpotOneIn(22, 8_000), 16);
+    assert.equal(nextJackpotOneIn(500, 8_000), 13);
+  });
+
+  it("matches the FAQ in every language", () => {
+    const quoted = [
+      [1_000, 0.05],
+      [16_000, 0.05],
+      [50_000, 0.016],
+      [100_000, 0.008],
+    ] as const;
+    for (const [pot, chance] of quoted) {
+      assert.ok(Math.abs(jackpotChance(0, pot) - chance) < 1e-9, `pot ${pot}`);
+    }
+    assert.ok(jackpotChance(0, 17_000) < 0.05);
+    for (const lang of ["en", "es", "ms", "de", "sv"]) {
+      const file = readFileSync(
+        new URL(`../src/lib/i18n/${lang}.ts`, import.meta.url),
+        "utf8",
+      );
+      const body = /"faq\.howMuch\.body":\s*"([^"]+)"/.exec(file)?.[1] ?? "";
+      const plain = body.replaceAll("\\u00a0", " ");
+      for (const figure of [/16[., ]000/, /50[., ]000/, /100[., ]000/, /\b5 ?%/, /1[.,]6 ?%/, /0[.,]8 ?%/]) {
+        assert.match(plain, figure, `${lang} ${figure}`);
       }
     }
   });

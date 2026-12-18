@@ -11,6 +11,7 @@ import {
   dayInFreeze,
   jackpotChance,
   liveStreak,
+  longestStreakFromDays,
   streakBoardSince,
   trustedLastDrink,
   isHallowSeason,
@@ -576,5 +577,47 @@ describe("keeper streak restore", () => {
     const anchor = trustedLastDrink(days.lastDrink, days.restoredAt);
     assert.equal(liveStreak(12, anchor, today), 12);
     assert.equal(applyStreakDrink(12, anchor, false, noon("2026-12-13")).streak, 13);
+  });
+});
+
+describe("longestStreakFromDays", () => {
+  const run = (from: string, n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      new Date(Date.parse(`${from}T00:00:00.000Z`) + i * 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+    );
+
+  it("is 0 without a paid day and 1 after one", () => {
+    assert.equal(longestStreakFromDays([]), 0);
+    assert.equal(longestStreakFromDays(["2026-12-01"]), 1);
+  });
+
+  it("keeps the best run, not the latest", () => {
+    const days = [...run("2026-11-01", 5), ...run("2026-12-01", 2)];
+    assert.equal(longestStreakFromDays(days), 5);
+  });
+
+  it("does not care about order or a day listed twice", () => {
+    assert.equal(
+      longestStreakFromDays(["2026-12-03", "2026-12-01", "2026-12-02", "2026-12-02"]),
+      3,
+    );
+  });
+
+  it("skips frozen days like a live streak does", () => {
+    const days = ["2026-12-01", "2026-12-02", "2026-12-05", "2026-12-06"];
+    assert.equal(longestStreakFromDays(days), 2);
+    const freeze = withDryFreeze(null, null, [
+      { from: "2026-12-03", until: "2026-12-04" },
+    ]);
+    assert.equal(longestStreakFromDays(days, freeze), 4);
+  });
+
+  it("lets a grace day earned at seven cover one miss, not two", () => {
+    const week = run("2026-12-01", 7);
+    assert.equal(longestStreakFromDays([...week, "2026-12-09"]), 8);
+    assert.equal(longestStreakFromDays([...week, "2026-12-10"]), 7);
+    assert.equal(longestStreakFromDays([...run("2026-12-01", 6), "2026-12-08"]), 6);
   });
 });
