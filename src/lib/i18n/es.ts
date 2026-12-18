@@ -33,6 +33,19 @@ export const es: Dict = {
   "stats.poured": "Vertido",
   "stats.drips": "Tragos",
   "stats.dripsHint": "Tragos Lightning pagados",
+  "stats.yours": "Tus números",
+  "stats.streak": "Racha",
+  "stats.longest": "Racha más larga",
+  "stats.total": "Total",
+  "stats.pours": "Tragos",
+  "stats.sip": "Extra del sorbo",
+  "stats.jackpot": "Probabilidad de bote",
+  "stats.oneIn": "1 de cada {n}",
+  "stats.jackpotWon": "Ya salió hoy",
+  "stats.hint":
+    "Escribe tu dirección Lightning para ver tus rachas, totales e insignias.",
+  "stats.none":
+    "Esta dirección aún no tiene tragos pagados. Tus números empiezan con el primero, y el bote se abre desde el segundo.",
   "claim.title": "Beber",
   "claim.body":
     "Un trago Lightning al azar. Manantial más lleno, sorbos más grandes y bote más grande. La racha sube el sorbo y las probabilidades del bote.",
@@ -42,7 +55,6 @@ export const es: Dict = {
   "claim.boardName": "Nombre en el tablero",
   "claim.optional": "opcional",
   "claim.boardPlaceholder": "se ve en el tablero",
-  "claim.streak": "Día {n} de racha · sorbo +{sip}% · bote +{boost}%",
   "claim.streakWaiting": "Sin racha · bebe hoy para empezar una",
   "nav.wallet": "Consigue una cartera",
   "wallet.updated": "8 de diciembre de 2026",
@@ -94,12 +106,6 @@ export const es: Dict = {
   "pour.graceEarned": "Día de gracia ganado. Una falta no la borra.",
   "pour.hallow": "Insignia ganada. Tres tragos, no un llenado. Se queda junto al nombre.",
   "pour.close": "Cerrar",
-  "pour.remain": "{claimed} reclamados.",
-  "pour.legacyLine": "Entre los primeros en beber. Ganaste una insignia Legacy.",
-  "pour.foundIt": "La encontraste. Esa insignia se queda en el tablero.",
-  "pour.thousand": "Bebiste el trago 1.000. Eso se queda en el tablero.",
-  "pour.boost": "Bote +{boost}%",
-  "pour.sipBoost": "Sorbo +{sip}%",
   "claim.thousand": "1000.º",
   "claim.legacy": "Legacy",
   "mark.medal": "Trago 500",
@@ -157,10 +163,10 @@ export const es: Dict = {
     "Si el teléfono muere, ¿sigues llegando a las monedas? Si la respuesta es no, arréglalo antes de que el montón crezca.",
   "faq.phoenix.title": "Uso Phoenix",
   "faq.phoenix.body":
-    "En Phoenix: Recibir → dirección Lightning (o LNURL). Copia la cadena estilo name@phoenixwallet.me. No una factura bolt11. No una dirección en cadena (bc1…). No un QR de una factura de cantidad fija. Phoenix tiene que estar lo bastante en línea para liquidar. Si el trago falla, espera y bebe otra vez después de la recarga — no se te cuenta un segundo trago del día salvo que los sats aterricen.",
+    "En Phoenix: Recibir → dirección Lightning. Copia la cadena estilo name@phoenixwallet.me. No una factura bolt11. No una dirección en cadena (bc1…). No un QR de una factura de cantidad fija. Phoenix tiene que estar lo bastante en línea para liquidar. Si el trago falla, espera y bebe otra vez después de la recarga — no se te cuenta un segundo trago del día salvo que los sats aterricen.",
   "faq.wallets.title": "¿Qué monederos sirven?",
   "faq.wallets.body":
-    "Cualquier monedero que te dé una dirección Lightning: Phoenix, Wallet of Satoshi, Alby, Zeus, Blink, Muun (si ofrece dirección Lightning) y la mayoría. Las direcciones Bitcoin en cadena no pagan.",
+    "Cualquier monedero que te dé una dirección Lightning: Phoenix, Wallet of Satoshi, Alby, Zeus, Blink, Muun (si ofrece dirección Lightning) y la mayoría. Las direcciones Bitcoin en cadena no pagan. Para el primer trago hace falta el formato nombre@wallet.com. Un código LNURL suelto (lnurl1…) solo funciona si ya bebió aquí antes del 18 de diciembre de 2026.",
   "faq.legacy.title": "¿Qué es Legacy?",
   "faq.legacy.body":
     "Los primeros 100 bebedores únicos pagados del manantial original recibieron una insignia Legacy. Ese cupo está cerrado para siempre y no se otorgan nuevas insignias Legacy. Las insignias que sobrevivieron a la reconstrucción de noviembre de 2026 se quedan en el tablero.",
@@ -295,7 +301,7 @@ export const es: Dict = {
   "faq.guide.title": "¿Qué es la insignia de Guía?",
   "faq.guide.body":
     "Después de tu primer trago pagado, la tarjeta de beber muestra tu enlace de invitación. Cuando alguien bebe su primer trago pagado con él, cuenta para ti. Explorador con 1, Guía con 3, Pionero con 10, Cartógrafo con 21. Es solo una insignia: sin sats extra, sin mejor suerte. Cada persona cuenta una vez, para un solo guía. Una dirección que ya bebió no cuenta, ni un trago desde una conexión desde la que tú mismo bebiste. El enlace lleva un código al azar, no tu dirección. Sin cuenta.",
-  "faq.updated": "12 de diciembre de 2026",
+  "faq.updated": "18 de diciembre de 2026",
   "faq.maint.title": "¿Por qué está cerrado el manantial?",
   "faq.maint.body":
     "El guardián cierra el manantial mientras trabaja en él, para actualizar el sitio o arreglar la conexión Lightning que paga los tragos. Beber y llenar se pausan hasta que vuelve a abrir. Las rachas se congelan esos días, así que no pierdes un día porque el manantial estuvo cerrado.",
@@ -314,7 +320,7 @@ export const es: Dict = {
     "Necesitas una dirección Lightning que parece correo: you@wallet.com. Pégala en la portada y pulsa Beber. Un trago pagado por dirección Lightning y día UTC. Un Wi‑Fi de edificio puede verter dos veces al día para no dejar fuera a los vecinos. El nombre en el tablero (3–16 caracteres) es público si lo pones.",
   "faq.howMuch.title": "¿Cuánto puedo sacar?",
   "faq.howMuch.body":
-    "Al azar. El suelo es 21 sats. Un manantial más lleno vierte un sorbo más grande y un bote más grande. El bote es el 10% del pozo. La suerte es más alta si el premio es pequeño, y más rara si es enorme, para que un acierto no vacíe un manantial lleno. Un bote por día UTC. Un día paga cerca del 30% del pozo en tragos normales y luego descansa. Por debajo de 1.000 sats el día no descansa. El bote queda fuera. La racha suma hasta +25% al sorbo y multiplica la suerte del bote hasta 1,5×.",
+    "Al azar. El suelo es 21 sats. Un manantial más lleno vierte un sorbo más grande y un bote más grande. El bote es el 10% del pozo. La suerte es más alta si el premio es pequeño, y más rara si es enorme, para que un acierto no vacíe un manantial lleno. Con hasta 16.000 sats en el manantial la probabilidad es del 5% por trago, 1 de cada 20. Con 50.000 es del 1,6% y con 100.000, del 0,8%. El primer trago no puede ganarlo, para que nadie lo persiga con montones de direcciones nuevas. Desde el segundo, sí. Un bote por día UTC. Un día paga cerca del 30% del pozo en tragos normales y luego descansa. Por debajo de 1.000 sats el día no descansa. El bote queda fuera. La racha suma hasta +25% al sorbo y multiplica la suerte del bote hasta 1,5×.",
   "faq.streak.title": "¿Qué es una racha?",
   "faq.streak.body":
     "Bebe días UTC seguidos con la misma dirección Lightning. Si faltas un día se reinicia — salvo que tengas un día de gracia. Siete días pagados seguidos ganan un día de gracia. Una falta lo gasta. Dos faltas aún borran la racha. Si ya tenías siete días cuando esto empezó, tienes uno. Los días que el manantial está vacío no cuentan como falta, aunque no aparezcas. Si el pozo descansa, pulsa beber igual para sostener la racha sin sats.",
@@ -334,6 +340,8 @@ export const es: Dict = {
     "Esta conexión ya abrió bastantes direcciones nuevas. Bebe desde una que ya conozca el manantial.",
   "error.freshClosed":
     "El manantial ya pagó bastantes primeros tragos hoy. Vuelve mañana, o bebe desde una que ya lo conozca.",
+  "error.lnurlClosed":
+    "Para el primer trago hace falta una dirección Lightning como tu@wallet.com. Tu cartera la muestra en Recibir.",
   "error.puzzleLight": "El acertijo era demasiado leve. Prueba el trago otra vez.",
   "error.resting": "La fuente descansa hasta mañana.",
   "error.course": "El manantial de hoy ya corrió su curso. Vuelve mañana.",

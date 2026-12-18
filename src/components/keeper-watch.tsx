@@ -4,6 +4,7 @@ import { formatSats, type KeeperWatch } from "@/lib/faucet";
 const REFUSAL_LABELS: Record<string, string> = {
   farm_closed: "New address on a busy line",
   fresh_closed: "First drinks spent for the day",
+  lnurl_closed: "New LNURL code, not name@wallet",
   ip_day_limit: "Connection's two a day",
   dest_day_limit: "Address already drank today",
   token_cooldown: "Device still recharging",

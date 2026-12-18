@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { BrandMark } from "@/components/brand-mark";
 import { LangToggle } from "@/components/lang-toggle";
+import { StatsToggle } from "@/components/stats-toggle";
 import { useI18n } from "@/lib/i18n";
 
 export function LegalPage({
@@ -18,7 +19,7 @@ export function LegalPage({
   const { t } = useI18n();
   return (
     <div className="min-h-dvh">
-      <header className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
+      <header className="relative mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
         <Link
           to="/"
           aria-label="Fountain of Youth"
@@ -26,7 +27,8 @@ export function LegalPage({
         >
           <BrandMark className="size-11 shrink-0 text-gold" />
         </Link>
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <StatsToggle />
           <LangToggle />
           <Link
             to="/"

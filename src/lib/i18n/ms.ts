@@ -32,6 +32,19 @@ export const ms: Dict = {
   "stats.poured": "Dituang",
   "stats.drips": "Titisan",
   "stats.dripsHint": "Tuangan Lightning berbayar",
+  "stats.yours": "Statistik anda",
+  "stats.streak": "Rentetan",
+  "stats.longest": "Rentetan terpanjang",
+  "stats.total": "Jumlah",
+  "stats.pours": "Tuangan",
+  "stats.sip": "Tambahan teguk",
+  "stats.jackpot": "Peluang jackpot",
+  "stats.oneIn": "1 dalam {n}",
+  "stats.jackpotWon": "Dimenangi",
+  "stats.hint":
+    "Masukkan alamat Lightning anda untuk melihat rentetan, jumlah dan lencana anda.",
+  "stats.none":
+    "Belum ada tuangan berbayar untuk alamat ini. Statistik anda bermula dengan yang pertama, dan jackpot dibuka dari yang kedua.",
   "claim.title": "Minum",
   "claim.body":
     "Satu tuangan Lightning rawak. Mata air lebih penuh, teguk lebih besar dan jackpot lebih besar. Rentetan menambah teguk dan peluang jackpot.",
@@ -41,7 +54,6 @@ export const ms: Dict = {
   "claim.boardName": "Nama papan",
   "claim.optional": "pilihan",
   "claim.boardPlaceholder": "dipaparkan di papan",
-  "claim.streak": "Rentetan hari {n} · teguk +{sip}% · jackpot +{boost}%",
   "claim.streakWaiting": "Tiada rentetan · minum hari ini untuk memulakannya",
   "nav.wallet": "Dapatkan dompet",
   "wallet.updated": "8 Disember 2026",
@@ -94,12 +106,6 @@ export const ms: Dict = {
   "pour.hallow":
     "Lencana Hantu diperoleh. Tiga minuman, bukan pengisian. Ia kekal di sebelah nama anda.",
   "pour.close": "Tutup",
-  "pour.remain": "{claimed} dituntut.",
-  "pour.legacyLine": "Antara yang terawal minum. Anda mendapat lencana Legacy.",
-  "pour.foundIt": "Anda menjumpainya. Lencana itu kekal di papan.",
-  "pour.thousand": "Anda minum tuangan ke-1,000. Ia kekal di papan.",
-  "pour.boost": "Jackpot +{boost}%",
-  "pour.sipBoost": "Teguk +{sip}%",
   "claim.thousand": "Ke-1000",
   "claim.legacy": "Legacy",
   "mark.medal": "Tuangan ke-500",
@@ -157,10 +163,10 @@ export const ms: Dict = {
     "Jika telefon rosak, adakah anda masih boleh mencapai syiling anda? Jika tidak, betulkan sebelum simpanan bertambah.",
   "faq.phoenix.title": "Saya guna Phoenix",
   "faq.phoenix.body":
-    "Dalam Phoenix: Receive → Lightning address (atau LNURL). Salin rentetan gaya name@phoenixwallet.me. Bukan invois bolt11. Bukan alamat on-chain (bc1…). Bukan QR invois dengan jumlah tetap. Phoenix mesti cukup dalam talian untuk menyelesaikan. Jika tuangan gagal, tunggu dan minum semula selepas tempoh tunggu — anda tidak dikira minum kali kedua hari itu melainkan sats benar-benar sampai.",
+    "Dalam Phoenix: Receive → Lightning address. Salin rentetan gaya name@phoenixwallet.me. Bukan invois bolt11. Bukan alamat on-chain (bc1…). Bukan QR invois dengan jumlah tetap. Phoenix mesti cukup dalam talian untuk menyelesaikan. Jika tuangan gagal, tunggu dan minum semula selepas tempoh tunggu — anda tidak dikira minum kali kedua hari itu melainkan sats benar-benar sampai.",
   "faq.wallets.title": "Dompet apa yang berfungsi?",
   "faq.wallets.body":
-    "Mana-mana dompet yang memberi alamat Lightning: Phoenix, Wallet of Satoshi, Alby, Zeus, Blink, Muun (alamat Lightning jika ditawarkan), dan kebanyakan yang lain. Alamat Bitcoin on-chain tidak boleh dibayar.",
+    "Mana-mana dompet yang memberi alamat Lightning: Phoenix, Wallet of Satoshi, Alby, Zeus, Blink, Muun (alamat Lightning jika ditawarkan), dan kebanyakan yang lain. Alamat Bitcoin on-chain tidak boleh dibayar. Peminum baharu memerlukan bentuk nama@wallet.com. Kod LNURL sahaja (lnurl1…) hanya berfungsi jika ia pernah minum di sini sebelum 18 Disember 2026.",
   "faq.legacy.title": "Apa itu Legacy?",
   "faq.legacy.body":
     "100 peminum berbayar unik yang pertama pada mata air asal mendapat lencana Legacy. Set itu telah ditutup selama-lamanya, dan tiada lencana Legacy baharu diberikan. Lencana yang kekal selepas pembinaan semula November 2026 tetap berada di papan.",
@@ -295,7 +301,7 @@ export const ms: Dict = {
   "faq.guide.title": "Apa itu lencana Pemandu?",
   "faq.guide.body":
     "Selepas minuman berbayar pertama anda, kad minuman menunjukkan pautan jemputan anda. Apabila seseorang mengambil minuman berbayar pertamanya melalui pautan itu, dia dikira untuk anda. Peninjau pada 1, Pemandu pada 3, Perintis pada 10, Kartografer pada 21. Ia lencana sahaja: tiada sats tambahan, tiada peluang lebih baik. Setiap orang dikira sekali, untuk seorang pemandu. Alamat yang sudah minum tidak dikira, begitu juga minuman daripada sambungan yang pernah anda gunakan untuk minum sendiri. Pautan membawa kod rawak, bukan alamat anda. Tiada akaun.",
-  "faq.updated": "12 Disember 2026",
+  "faq.updated": "18 Disember 2026",
   "faq.fees.title": "Adakah penjaga mengambil bahagian?",
   "faq.fees.body":
     "Tidak. Setiap sat dalam mata air datang daripada isian dan simpanan penjaga sendiri, dan setiap sat yang keluar pergi kepada orang yang minum. Menghantar melalui Lightning dikenakan yuran penghalaan di atas setiap tuangan, dan mata air yang membayarnya. Yuran itu ditolak daripada mata air sebaik sahaja ia berlaku, jadi jumlahnya sentiasa sepadan dengan dompet di belakangnya. Tiada apa yang ditahan. Kod pembayaran adalah sumber terbuka.",
@@ -314,7 +320,7 @@ export const ms: Dict = {
     "Anda perlukan alamat Lightning yang kelihatan seperti e-mel: you@wallet.com. Tampal di halaman utama dan tekan Minum. Satu tuangan berbayar setiap alamat Lightning setiap hari UTC. Wi‑Fi bangunan yang dikongsi boleh menuang dua kali sehari supaya jiran tidak terkunci. Nama papan pilihan (3–16 aksara) bersifat awam jika anda menetapkannya.",
   "faq.howMuch.title": "Berapa banyak yang boleh saya dapat?",
   "faq.howMuch.body":
-    "Rawak. Lantai mutlak ialah 21 sats. Mata air lebih penuh menuang teguk lebih besar dan jackpot lebih besar. Jackpot ialah 10% daripada perigi. Peluang lebih tinggi apabila hadiah itu kecil, dan lebih jarang apabila ia besar, supaya satu kemenangan tidak dapat mengosongkan mata air yang penuh. Satu jackpot setiap hari UTC. Satu hari membayar kira-kira 30% pot dalam tuangan biasa, kemudian berehat. Di bawah 1,000 sats hari itu tidak berehat. Jackpot berada di luar had itu. Rentetan menambah sehingga +25% pada teguk dan menggandakan peluang jackpot sehingga 1.5×.",
+    "Rawak. Lantai mutlak ialah 21 sats. Mata air lebih penuh menuang teguk lebih besar dan jackpot lebih besar. Jackpot ialah 10% daripada perigi. Peluang lebih tinggi apabila hadiah itu kecil, dan lebih jarang apabila ia besar, supaya satu kemenangan tidak dapat mengosongkan mata air yang penuh. Dengan sehingga 16,000 sats dalam mata air, peluangnya 5% setiap tuangan, 1 dalam 20. Pada 50,000 ia 1.6%, pada 100,000 ia 0.8%. Tuangan pertama anda tidak boleh memenanginya, supaya tiada siapa dapat mengejarnya dengan banyak alamat baharu. Dari tuangan kedua, boleh. Satu jackpot setiap hari UTC. Satu hari membayar kira-kira 30% pot dalam tuangan biasa, kemudian berehat. Di bawah 1,000 sats hari itu tidak berehat. Jackpot berada di luar had itu. Rentetan menambah sehingga +25% pada teguk dan menggandakan peluang jackpot sehingga 1.5×.",
   "faq.streak.title": "Apa itu rentetan?",
   "faq.streak.body":
     "Minum pada hari UTC berturut-turut dengan alamat Lightning yang sama. Tertinggal sehari dan ia ditetapkan semula — kecuali anda memegang hari tangguh. Tujuh hari berbayar berturut-turut mendapat satu hari tangguh. Satu kali tertinggal menggunakannya. Dua kali tertinggal masih menghapuskan rentetan. Jika anda sudah mempunyai tujuh hari ketika ini bermula, anda mendapat satu. Hari mata air kosong tidak dikira tertinggal, walaupun anda tidak hadir. Jika ia sedang berehat, tekan tuang juga untuk mengekalkan rentetan tanpa sats.",
@@ -334,6 +340,8 @@ export const ms: Dict = {
     "Sambungan ini telah membuka cukup banyak alamat baharu. Minumlah daripada alamat yang sudah mengenali mata air.",
   "error.freshClosed":
     "Mata air telah membayar cukup minuman pertama hari ini. Kembali esok, atau minum daripada alamat yang sudah mengenalinya.",
+  "error.lnurlClosed":
+    "Peminum baharu memerlukan alamat Lightning seperti anda@wallet.com. Dompet anda memaparkannya di bawah Receive.",
   "error.puzzleLight": "Teka-teki terlalu ringan. Cuba tuangan itu semula.",
   "error.resting": "Air pancut berehat sehingga esok.",
   "error.course": "Mata air hari ini sudah habis. Kembali esok.",

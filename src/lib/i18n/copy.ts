@@ -17,6 +17,8 @@ const ERROR_EN: Record<string, string> = {
     "error.farmClosed",
   "The spring has paid enough first drinks today. Come back tomorrow, or drink from one that already knows it.":
     "error.freshClosed",
+  "New drinkers need a Lightning address like you@wallet.com. Your wallet shows one under Receive.":
+    "error.lnurlClosed",
   "The puzzle was too light. Try the pour again.": "error.puzzleLight",
   "The fountain is resting until tomorrow.": "error.resting",
   "Today's spring has run its course. Come back tomorrow.": "error.course",
@@ -80,6 +82,7 @@ const ADDRESS_FIELD = new Set([
   "Paste a Lightning address like you@wallet.com.",
   "That Lightning address was not found. Check it and try again.",
   "That LNURL is not valid.",
+  "New drinkers need a Lightning address like you@wallet.com. Your wallet shows one under Receive.",
 ]);
 
 /** Only a bad address paints the field. A dry spring or a silent host does not. */

@@ -36,6 +36,18 @@ export const en: Dict = {
   "stats.poured": "Poured",
   "stats.drips": "Drips",
   "stats.dripsHint": "Paid Lightning pours",
+  "stats.yours": "Your stats",
+  "stats.streak": "Streak",
+  "stats.longest": "Longest streak",
+  "stats.total": "Total",
+  "stats.pours": "Pours",
+  "stats.sip": "Sip boost",
+  "stats.jackpot": "Jackpot chance",
+  "stats.oneIn": "1 in {n}",
+  "stats.jackpotWon": "Won today",
+  "stats.hint": "Enter your Lightning address to see your streaks, totals and badges.",
+  "stats.none":
+    "No paid drinks from this address yet. Your stats start with the first one, and the jackpot opens from the second.",
   "claim.title": "Drink",
   "claim.body":
     "A random Lightning pour. Fuller spring, bigger sips and a bigger jackpot. Streaks lift the sip and the jackpot odds.",
@@ -45,7 +57,6 @@ export const en: Dict = {
   "claim.boardName": "Board name",
   "claim.optional": "optional",
   "claim.boardPlaceholder": "shown on the board",
-  "claim.streak": "Day {n} streak · sip +{sip}% · jackpot +{boost}%",
   "claim.streakWaiting": "No streak · drink today to start one",
   "nav.wallet": "Get a wallet",
   "wallet.updated": "8 December 2026",
@@ -97,12 +108,6 @@ export const en: Dict = {
   "pour.graceEarned": "Grace day earned. Miss once and it still holds.",
   "pour.hallow": "Haunting badge earned. Three drinks, not a fill. It stays beside your name.",
   "pour.close": "Close",
-  "pour.remain": "{claimed} claimed.",
-  "pour.legacyLine": "Among the first to drink. You earned a Legacy badge.",
-  "pour.foundIt": "You found it. That badge stays on the board.",
-  "pour.thousand": "You drank the 1,000th pour. That stays on the board.",
-  "pour.boost": "Jackpot +{boost}%",
-  "pour.sipBoost": "Sip +{sip}%",
   "claim.thousand": "1000th",
   "claim.legacy": "Legacy",
   "mark.medal": "500th pour",
@@ -160,10 +165,10 @@ export const en: Dict = {
     "If the phone dies, can you still reach the coins? If the answer is no, fix that before the stack grows.",
   "faq.phoenix.title": "I use Phoenix",
   "faq.phoenix.body":
-    "In Phoenix: Receive → Lightning address (or LNURL). Copy the name@phoenixwallet.me style string. Not a bolt11 invoice. Not an on-chain bc1… address. Not a QR of an invoice for a fixed amount. Phoenix must be online enough to settle. If the pour fails, wait and drink again after the cooldown — you are not charged a second daily drink unless sats actually landed.",
+    "In Phoenix: Receive → Lightning address. Copy the name@phoenixwallet.me style string. Not a bolt11 invoice. Not an on-chain bc1… address. Not a QR of an invoice for a fixed amount. Phoenix must be online enough to settle. If the pour fails, wait and drink again after the cooldown — you are not charged a second daily drink unless sats actually landed.",
   "faq.wallets.title": "What wallets work?",
   "faq.wallets.body":
-    "Any wallet that gives you a Lightning address: Phoenix, Wallet of Satoshi, Alby, Zeus, Blink, Muun (Lightning address if it offers one), and most others. On-chain Bitcoin addresses do not pay.",
+    "Any wallet that gives you a Lightning address: Phoenix, Wallet of Satoshi, Alby, Zeus, Blink, Muun (Lightning address if it offers one), and most others. On-chain Bitcoin addresses do not pay. New drinkers need the name@wallet.com form. A bare LNURL code (lnurl1…) only works if it drank here before 18 December 2026.",
   "faq.legacy.title": "What is Legacy?",
   "faq.legacy.body":
     "The first 100 unique paid drinkers of the original spring got a Legacy badge. That set is closed for good, and no new Legacy badges are awarded. Badges that survived the November 2026 rebuild stay on the board.",
@@ -298,7 +303,7 @@ export const en: Dict = {
   "faq.guide.title": "What is the Guide badge?",
   "faq.guide.body":
     "After your first paid drink, the drink card shows your invite link. When someone takes their first paid drink through it, they count for you. Scout at 1, Guide at 3, Pathfinder at 10, Cartographer at 21. It is a badge only: no extra sats, no better odds. Each person counts once, for one guide. An address that already drank does not count, and neither does a drink from a connection you have drunk from yourself. The link carries a random code, not your address. No account.",
-  "faq.updated": "12 December 2026",
+  "faq.updated": "18 December 2026",
   "faq.maint.title": "Why is the spring closed?",
   "faq.maint.body":
     "The keeper closes the spring while working on it, for an update to the site or a fix to the Lightning connection that pays the pours. Drinking and filling pause until it reopens. Streaks freeze for those days, so you will not lose a day because the spring was closed.",
@@ -317,7 +322,7 @@ export const en: Dict = {
     "You need a Lightning address that looks like email: you@wallet.com. Paste it on the home page and press Drink. One paid pour per Lightning address per UTC day. A shared building Wi‑Fi can pour two times a day so neighbours are not locked out. Optional board name (3–16 characters) is public if you set one.",
   "faq.howMuch.title": "How much can I get?",
   "faq.howMuch.body":
-    "Random. Absolute floor is 21 sats. A fuller spring pours a bigger sip and a bigger jackpot. The jackpot is 10% of the well. Odds are higher when that prize is small, and rarer when it is huge, so one hit cannot empty a full spring. One jackpot per UTC day. A day pays about 30% of the pot in ordinary pours, then it rests. Under 1,000 sats the day does not rest. Jackpots sit outside that. A streak adds up to +25% on the sip and multiplies jackpot odds by up to 1.5×.",
+    "Random. Absolute floor is 21 sats. A fuller spring pours a bigger sip and a bigger jackpot. The jackpot is 10% of the well. Odds are higher when that prize is small, and rarer when it is huge, so one hit cannot empty a full spring. With up to 16,000 sats in the spring the chance is 5% per drink, 1 in 20. At 50,000 it is 1.6%, at 100,000 it is 0.8%. Your first drink cannot win it, so nobody can chase it with piles of new addresses. From your second drink on, you can. One jackpot per UTC day. A day pays about 30% of the pot in ordinary pours, then it rests. Under 1,000 sats the day does not rest. Jackpots sit outside that. A streak adds up to +25% on the sip and multiplies jackpot odds by up to 1.5×.",
   "faq.streak.title": "What is a streak?",
   "faq.streak.body":
     "Drink on consecutive UTC days with the same Lightning address. Miss a day and it resets — unless you hold a grace day. Seven paid days in a row earns one grace day. One miss spends it. Two misses still wipe the streak. If you already had seven days when this started, you have one. Days the spring is empty do not count as a miss, even if you do not show up. If it is resting, press pour anyway to hold the streak without sats.",
@@ -337,6 +342,8 @@ export const en: Dict = {
     "This connection has opened enough new addresses. Drink from one that already knows the spring.",
   "error.freshClosed":
     "The spring has paid enough first drinks today. Come back tomorrow, or drink from one that already knows it.",
+  "error.lnurlClosed":
+    "New drinkers need a Lightning address like you@wallet.com. Your wallet shows one under Receive.",
   "error.puzzleLight": "The puzzle was too light. Try the pour again.",
   "error.resting": "The fountain is resting until tomorrow.",
   "error.course": "Today's spring has run its course. Come back tomorrow.",

@@ -9,11 +9,12 @@ Not a mixer, not a bank, not a business. Just sats for people who want to try Li
 
 ## How it works
 
-- One paid drink per Lightning address per UTC day.
+- One paid drink per Lightning address per UTC day. New drinkers need a `name@wallet.com` address. A raw LNURL code (`lnurl1…`) only works if it drank here before 18 December 2026.
 - A shared connection (building Wi-Fi) can drink twice a UTC day.
-- A random pour. Ordinary sips grow with the size of the pot. The jackpot is 10% of the pot and gets rarer as the prize grows. One jackpot per UTC day.
+- A random pour. Ordinary sips grow with the size of the pot. The jackpot is 10% of the pot and gets rarer as the prize grows: 5% per drink with up to 16,000 sats in the pot, 0.8% at 100,000. One jackpot per UTC day. A first drink cannot win it.
 - A UTC day pays about 30% of the pot in ordinary pours, then the spring rests. Under 1,000 sats the cap is off.
 - Streaks: paid days in a row lift the sip (+1% per day, up to +25%) and the jackpot odds (up to 1.5×). Seven days earns one grace day. Days the spring is dry (an empty pot or an empty wallet) do not break a streak.
+- Your stats: the chart icon in the header opens a box. Enter an address to see its streak, longest streak, totals, badges and jackpot chance.
 - Invite links: after a first paid drink, each address gets a link with a random code. People who take their first paid drink through it level up the Guide badge (Scout 1, Guide 3, Pathfinder 10, Cartographer 21). Badge only, no extra sats.
 - Anyone can fill the spring with a Lightning invoice (100–10,000 sats, one address per 24 hours).
 - Spam is blocked with a small proof-of-work puzzle in the browser, plus per-address and per-connection limits.

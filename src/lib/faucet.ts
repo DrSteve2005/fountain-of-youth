@@ -55,7 +55,7 @@ export const REF_TTL_MS = 30 * 86_400_000;
  * Not the version of the terms or the privacy notice: those carry their own,
  * paired with an effective date, and must only move when the text does.
  */
-export const APP_VERSION = "1.7.9";
+export const APP_VERSION = "1.8.0";
 
 export const SITE_ORIGIN = "https://getfountainofyouth.net";
 /**
@@ -206,6 +206,8 @@ export type DrinkerPreview = {
   mask: string;
   username: string | null;
   streak: number;
+  /** Best run this address ever had, the live one included. */
+  longestStreak: number;
   totalSats: number;
   drinks: number;
   tier: AnimalTier;
@@ -973,6 +975,17 @@ export function jackpotChance(streak: number, potSats = REFERENCE_POT_SATS): num
   return base * (1 + jackpotBoostPct(streak) / 100);
 }
 
+/**
+ * The jackpot on a returning drinker's next pour, as the N in "1 in N".
+ *
+ * The next pour, not the last one: it adds a day to the run before it rolls,
+ * so a live streak of 22 rolls at 23. Assumes today's jackpot is still there;
+ * the caller checks that. A first drink never rolls for it at all.
+ */
+export function nextJackpotOneIn(liveStreakDays: number, potSats: number): number {
+  return Math.round(1 / jackpotChance(Math.max(0, liveStreakDays) + 1, potSats));
+}
+
 /** Percent added to a common/uncommon/rare sip. 1 per streak day, cap 25. */
 export function payoutBoostPct(streak: number): number {
   return Math.min(
@@ -1371,6 +1384,38 @@ export function applyStreakDrink(
   return { streak, graceToken: token, usedGrace, earnedGrace };
 }
 
+/**
+ * The best run in a list of paid UTC days, replayed through the same rules a
+ * live pour uses: frozen days do not break it and a grace day covers one miss.
+ *
+ * Only paid days are on record. A run that survived because someone pressed
+ * pour on a resting day cannot be seen here, so this can come out short, never
+ * long. The backfill takes the stored current streak too for that reason.
+ */
+export function longestStreakFromDays(
+  paidDays: readonly string[],
+  freeze?: StreakFreeze | null,
+): number {
+  let best = 0;
+  let streak = 0;
+  let last: string | null = null;
+  let grace = false;
+  for (const day of [...new Set(paidDays)].sort()) {
+    const next = applyStreakDrink(
+      streak,
+      last,
+      grace,
+      new Date(`${day}T12:00:00.000Z`),
+      freeze,
+    );
+    streak = next.streak;
+    grace = next.graceToken;
+    last = day;
+    best = Math.max(best, streak);
+  }
+  return best;
+}
+
 /** Highest streak the keeper can hand back in one go. */
 export const STREAK_RESTORE_MAX = 365;
 
@@ -1431,6 +1476,27 @@ export function isClaimableLightning(raw: string): boolean {
   if (/^lnurl1[0-9a-z]+$/i.test(s)) return true;
   return false;
 }
+
+/** A raw `lnurl1…` code, as opposed to a name@host address. */
+export function isBareLnurl(raw: string): boolean {
+  return /^lnurl1[0-9a-z]+$/i.test(raw.trim());
+}
+
+/**
+ * Raw LNURL codes are closed to new drinkers. One that had a paid pour before
+ * this moment keeps working; any other is asked for a name@host address.
+ *
+ * An LNURL is an encoded link. Any change to that link makes a different code
+ * for the same wallet, so one wallet can look like endless new addresses, and
+ * the mask (`lnur…x7k2`) hides which host is behind it. On 18 December 2026,
+ * 23 of 26 pours in a row went to such codes. A name@host address costs a real
+ * name at a wallet, and its mask shows the host.
+ *
+ * A moment in time rather than "has drunk before", so codes that got one pour
+ * in during that run do not stay welcome because of it. Move it earlier if the
+ * watch shows the run began on an earlier day.
+ */
+export const LNURL_KNOWN_BEFORE = new Date("2026-12-18T00:00:00.000Z");
 
 export function maskDestination(raw: string, kind: DestinationKind): string {
   const s = raw.trim();

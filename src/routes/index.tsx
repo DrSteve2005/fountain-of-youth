@@ -13,6 +13,7 @@ import { KeeperGate } from "@/components/keeper-gate";
 import { KeeperWatch } from "@/components/keeper-watch";
 import { KeeperStreakRestore } from "@/components/keeper-streak-restore";
 import { LangToggle } from "@/components/lang-toggle";
+import { StatsToggle } from "@/components/stats-toggle";
 import { Leaderboard, JackOLantern } from "@/components/leaderboard";
 import { RecentDrips } from "@/components/recent-drips";
 import { StatsRow } from "@/components/stats-row";
@@ -614,7 +615,7 @@ function Home() {
 
   return (
     <div className="min-h-dvh">
-      <header className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
+      <header className="relative mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
         <a
           href="/"
           aria-label="Fountain of Youth"
@@ -622,7 +623,8 @@ function Home() {
         >
           <BrandMark className="size-11 shrink-0 text-gold" />
         </a>
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1 sm:gap-2">
+          <StatsToggle />
           <LangToggle />
           <Button
             type="button"

@@ -43,6 +43,19 @@ export const de: Dict = {
   "stats.poured": "Ausgeschenkt",
   "stats.drips": "Schlucke",
   "stats.dripsHint": "Bezahlte Lightning-Schlucke",
+  "stats.yours": "Deine Statistik",
+  "stats.streak": "Serie",
+  "stats.longest": "Längste Serie",
+  "stats.total": "Gesamt",
+  "stats.pours": "Schlucke",
+  "stats.sip": "Schluck-Bonus",
+  "stats.jackpot": "Jackpot-Chance",
+  "stats.oneIn": "1 von {n}",
+  "stats.jackpotWon": "Schon weg",
+  "stats.hint":
+    "Gib deine Lightning-Adresse ein, um deine Serien, Summen und Abzeichen zu sehen.",
+  "stats.none":
+    "Für diese Adresse gibt es noch keinen bezahlten Schluck. Deine Statistik beginnt mit dem ersten, der Jackpot ist ab dem zweiten drin.",
   "claim.title": "Trinken",
   "claim.body":
     "Ein zufälliger Lightning-Schluck. Vollere Quelle, größere Schlucke und ein größerer Jackpot. Serien erhöhen den Schluck und die Jackpot-Chance.",
@@ -52,7 +65,6 @@ export const de: Dict = {
   "claim.boardName": "Name auf der Rangliste",
   "claim.optional": "optional",
   "claim.boardPlaceholder": "wird auf der Rangliste gezeigt",
-  "claim.streak": "Tag {n} der Serie · Schluck +{sip}% · Jackpot +{boost}%",
   "claim.streakWaiting": "Keine Serie · trink heute, um eine zu starten",
   "nav.wallet": "Wallet holen",
   "wallet.updated": "8. Dezember 2026",
@@ -105,13 +117,6 @@ export const de: Dict = {
   "pour.hallow":
     "Spuk-Abzeichen verdient. Drei Schlucke, keine Füllung. Es bleibt neben deinem Namen.",
   "pour.close": "Schließen",
-  "pour.remain": "{claimed} abgeholt.",
-  "pour.legacyLine":
-    "Unter den Ersten, die getrunken haben. Du hast ein Legacy-Abzeichen verdient.",
-  "pour.foundIt": "Gefunden! Dieses Abzeichen bleibt auf der Rangliste.",
-  "pour.thousand": "Du hast den 1.000. Schluck getrunken. Das bleibt auf der Rangliste.",
-  "pour.boost": "Jackpot +{boost}%",
-  "pour.sipBoost": "Schluck +{sip}%",
   "claim.thousand": "1000.",
   "claim.legacy": "Legacy",
   "mark.medal": "500. Schluck",
@@ -169,10 +174,10 @@ export const de: Dict = {
     "Wenn das Handy kaputtgeht, kommst du dann noch an die Coins? Wenn die Antwort Nein ist, behebe das, bevor der Stack wächst.",
   "faq.phoenix.title": "Ich nutze Phoenix",
   "faq.phoenix.body":
-    "In Phoenix: Empfangen → Lightning-Adresse (oder LNURL). Kopiere die Zeichenkette im Stil name@phoenixwallet.me. Keine bolt11-Rechnung. Keine On-Chain-Adresse (bc1…). Kein QR-Code einer Rechnung über einen festen Betrag. Phoenix muss lange genug online sein, um die Zahlung abzuschließen. Wenn der Schluck fehlschlägt, warte und trink nach der Abklingzeit erneut – dein Tages-Schluck gilt erst als verbraucht, wenn wirklich Sats angekommen sind.",
+    "In Phoenix: Empfangen → Lightning-Adresse. Kopiere die Zeichenkette im Stil name@phoenixwallet.me. Keine bolt11-Rechnung. Keine On-Chain-Adresse (bc1…). Kein QR-Code einer Rechnung über einen festen Betrag. Phoenix muss lange genug online sein, um die Zahlung abzuschließen. Wenn der Schluck fehlschlägt, warte und trink nach der Abklingzeit erneut – dein Tages-Schluck gilt erst als verbraucht, wenn wirklich Sats angekommen sind.",
   "faq.wallets.title": "Welche Wallets funktionieren?",
   "faq.wallets.body":
-    "Jede Wallet, die dir eine Lightning-Adresse gibt: Phoenix, Wallet of Satoshi, Alby, Zeus, Blink, Muun (Lightning-Adresse, falls angeboten) und die meisten anderen. An On-Chain-Bitcoin-Adressen wird nichts ausgezahlt.",
+    "Jede Wallet, die dir eine Lightning-Adresse gibt: Phoenix, Wallet of Satoshi, Alby, Zeus, Blink, Muun (Lightning-Adresse, falls angeboten) und die meisten anderen. An On-Chain-Bitcoin-Adressen wird nichts ausgezahlt. Für den ersten Schluck brauchst du die Form name@wallet.com. Ein reiner LNURL-Code (lnurl1…) geht nur, wenn er hier schon vor dem 18. Dezember 2026 getrunken hat.",
   "faq.legacy.title": "Was ist Legacy?",
   "faq.legacy.body":
     "Die ersten 100 verschiedenen bezahlten Trinker der ursprünglichen Quelle bekamen ein Legacy-Abzeichen. Diese Gruppe ist für immer geschlossen, neue Legacy-Abzeichen gibt es nicht. Abzeichen, die den Neuaufbau im November 2026 überstanden haben, bleiben auf der Rangliste.",
@@ -310,7 +315,7 @@ export const de: Dict = {
   "faq.guide.title": "Was ist das Lotsen-Abzeichen?",
   "faq.guide.body":
     "Nach deinem ersten bezahlten Schluck zeigt die Trinkkarte deinen Einladungslink. Wenn jemand darüber seinen ersten bezahlten Schluck trinkt, zählt das für dich. Kundschafter bei 1, Lotse bei 3, Pfadfinder bei 10, Kartograf bei 21. Es ist nur ein Abzeichen: keine zusätzlichen Sats, keine besseren Chancen. Jede Person zählt einmal, für einen Lotsen. Eine Adresse, die schon getrunken hat, zählt nicht, und auch kein Schluck über eine Verbindung, über die du selbst schon getrunken hast. Der Link enthält einen zufälligen Code, nicht deine Adresse. Kein Konto.",
-  "faq.updated": "12. Dezember 2026",
+  "faq.updated": "18. Dezember 2026",
   "faq.maint.title": "Warum ist die Quelle geschlossen?",
   "faq.maint.body":
     "Der Hüter schließt die Quelle, während er daran arbeitet – für ein Update der Seite oder eine Reparatur der Lightning-Verbindung, über die die Schlucke bezahlt werden. Trinken und Auffüllen pausieren, bis sie wieder öffnet. Serien sind für diese Tage eingefroren, du verlierst also keinen Tag, weil die Quelle geschlossen war.",
@@ -329,7 +334,7 @@ export const de: Dict = {
     "Du brauchst eine Lightning-Adresse, die wie eine E-Mail aussieht: du@wallet.com. Füge sie auf der Startseite ein und drück Trinken. Ein bezahlter Schluck pro Lightning-Adresse und UTC-Tag. Über ein gemeinsames WLAN im Haus kann zweimal am Tag getrunken werden, damit Nachbarn nicht ausgesperrt werden. Ein optionaler Name auf der Rangliste (3–16 Zeichen) ist öffentlich, wenn du einen setzt.",
   "faq.howMuch.title": "Wie viel kann ich bekommen?",
   "faq.howMuch.body":
-    "Zufällig. Das absolute Minimum sind 21 Sats. Eine vollere Quelle schenkt einen größeren Schluck und einen größeren Jackpot aus. Der Jackpot ist 10 % des Brunnens. Die Chance ist höher, wenn dieser Preis klein ist, und geringer, wenn er riesig ist, damit ein Treffer keine volle Quelle leeren kann. Ein Jackpot pro UTC-Tag. Ein Tag zahlt etwa 30 % des Topfs in normalen Schlucken aus, dann ruht er. Unter 1.000 Sats ruht der Tag nicht. Jackpots zählen nicht dazu. Eine Serie bringt bis zu +25 % auf den Schluck und erhöht die Jackpot-Chance bis auf das 1,5-Fache.",
+    "Zufällig. Das absolute Minimum sind 21 Sats. Eine vollere Quelle schenkt einen größeren Schluck und einen größeren Jackpot aus. Der Jackpot ist 10 % des Brunnens. Die Chance ist höher, wenn dieser Preis klein ist, und geringer, wenn er riesig ist, damit ein Treffer keine volle Quelle leeren kann. Bei bis zu 16.000 Sats in der Quelle sind es 5 % pro Schluck, 1 von 20. Bei 50.000 sind es 1,6 %, bei 100.000 sind es 0,8 %. Dein erster Schluck kann den Jackpot nicht gewinnen, damit niemand mit Stapeln neuer Adressen Jagd darauf macht. Ab dem zweiten geht es. Ein Jackpot pro UTC-Tag. Ein Tag zahlt etwa 30 % des Topfs in normalen Schlucken aus, dann ruht er. Unter 1.000 Sats ruht der Tag nicht. Jackpots zählen nicht dazu. Eine Serie bringt bis zu +25 % auf den Schluck und erhöht die Jackpot-Chance bis auf das 1,5-Fache.",
   "faq.streak.title": "Was ist eine Serie?",
   "faq.streak.body":
     "Trink an aufeinanderfolgenden UTC-Tagen mit derselben Lightning-Adresse. Verpasst du einen Tag, beginnt sie von vorn – außer du hast einen Gnadentag. Sieben bezahlte Tage in Folge bringen einen Gnadentag. Ein verpasster Tag verbraucht ihn. Zwei verpasste Tage löschen die Serie trotzdem. Wenn du schon sieben Tage hattest, als das eingeführt wurde, hast du einen. Tage, an denen die Quelle leer ist, zählen nicht als verpasst, auch wenn du nicht vorbeikommst. Wenn sie ruht, drück trotzdem den Knopf, um die Serie ohne Sats zu halten.",
@@ -349,6 +354,8 @@ export const de: Dict = {
     "Über diese Verbindung wurden genug neue Adressen geöffnet. Trink mit einer, die die Quelle schon kennt.",
   "error.freshClosed":
     "Die Quelle hat heute genug erste Schlucke ausgezahlt. Komm morgen wieder oder trink mit einer Adresse, die sie schon kennt.",
+  "error.lnurlClosed":
+    "Für den ersten Schluck brauchst du eine Lightning-Adresse wie du@wallet.com. Deine Wallet zeigt sie unter Empfangen.",
   "error.puzzleLight": "Das Rätsel war zu leicht. Versuch den Schluck noch einmal.",
   "error.resting": "Der Brunnen ruht bis morgen.",
   "error.course": "Die Quelle hat für heute ausgeschenkt. Komm morgen wieder.",

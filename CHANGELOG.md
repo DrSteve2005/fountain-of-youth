@@ -20,6 +20,7 @@ noted. File paths are as they were at the time of each release.
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| [1.8.0](#180---2026-12-18) | 2026-12-18 | Stats move to their own box in the header, with a longest streak; new drinkers need a name@host address |
 | [1.7.9](#179---2026-12-14) | 2026-12-14 | A hand-drawn fountain by @GoldfishThumb1, with flowing water and coins that pour while you claim |
 | [1.7.8](#178---2026-12-14) | 2026-12-14 | The pot shows what the wallet can actually pay; tests and translations get their own folders |
 | [1.7.7](#177---2026-12-13) | 2026-12-13 | Fewer database reads per page view, to stay inside Neon's free allowance |
@@ -45,6 +46,113 @@ noted. File paths are as they were at the time of each release.
 | [1.4.1](#141---2026-09-03) | 2026-09-03 | Streak boosts and scaled sips |
 | [1.4.0](#140---2026-09-03) | 2026-09-03 | Spanish, embed badge, grace days, dry-day freeze |
 | [1.3](#13---2026-09-01) | 2026-09-01 | Baseline |
+
+## [1.8.0] - 2026-12-18
+
+Two things. A drinker's stats move off the drink card into a box behind a small
+icon in the header, with a new longest streak, so the card is an address, a
+name and a button. And new drinkers need a Lightning address (`name@host`): a
+raw `lnurl1…` code only drinks if it had a paid pour before 18 December 2026.
+No change to pours, bands, odds, the jackpot, streaks, badges or the basin.
+
+On 18 December, 23 of 26 consecutive pours over about four hours went to raw
+LNURL codes, every one with a different ending and nearly every one at the
+smallest sip. An LNURL is an encoded link, so any change to the link is a new
+code, and a new `dest:` hash, for the same wallet. The mask hides the host, so
+neither the public list nor the watch could show where they led. Since the drip
+in 1.7.0 the cost is the slot more than the sats: each one taken is a visitor
+told the spring is filling.
+
+### Upgrading
+Migration `0035_longest_streak.sql` adds `faucet_drinkers.longest_streak` and
+`faucet_pool.longest_backfilled`. The build runs it, and boot runs the same
+DDL, so the order does not matter. Existing drinkers are filled in once, on the
+first request after the deploy. If the watch's `New` column shows the run began
+before 18 December, move `LNURL_KNOWN_BEFORE` to that day before deploying.
+
+### Security
+- `lnurlClosed` (`faucet-api.ts`) refuses a raw LNURL code with no paid claim
+  before `LNURL_KNOWN_BEFORE`. Legacy and Haunting holders count as known,
+  since some came back from an export without their old claims and neither mark
+  can be earned any more. It runs in `createChallenge`, so nobody solves a
+  puzzle only to be refused, and again in `claimSats`, because a script can ask
+  for a puzzle without naming an address. A `name@host` address skips the query.
+- The test is a date, not "has drunk before": codes that got their first pour
+  during the run do not stay welcome because of it.
+
+### Added
+- `StatsToggle` in `components/stats-toggle.tsx`, beside the language picker on
+  every page that has one. It opens a box, asks for an address and shows the
+  streak, longest streak, total sats, number of pours, sip boost, jackpot
+  chance, tier and badges, event progress, the grace day and the invite link.
+  Closes on Escape or a tap outside. The address stays in the open page and is
+  stored nowhere. The lookup is `lookupDrinker`, as the card used, under the
+  same query key, so an address typed in both is fetched once.
+- `faucet_drinkers.longest_streak`. Both places that credit a paid pour
+  (`claimSats` and `creditReconciledPour`) raise it with `greatest`, so it only
+  goes up. `lookupDrinker` returns it as `longestStreak`, never below the live
+  streak.
+- `longestStreakFromDays` in `src/lib/faucet.ts` replays a list of paid days
+  through `applyStreakDrink`, so frozen days and grace days count as they do
+  live. `backfillLongestStreakOnce` uses it for everyone who drank before the
+  column existed, and takes the stored `current_streak` if that is higher. It
+  can come out short, never long: a run kept alive by pressing pour on a
+  resting day left no paid claim, and neither did runs from before the November
+  rebuild.
+- `nextJackpotOneIn` in `src/lib/faucet.ts`: the jackpot chance on a returning
+  drinker's next pour, as "1 in N". The box works it out from the live pot
+  (`getPublicPot`) and the streak that pour would roll with, and says "Won
+  today" once the day's jackpot is gone.
+- `stats.*` strings for the box in all five languages.
+- `isBareLnurl` and `LNURL_KNOWN_BEFORE` in `src/lib/faucet.ts`, covered by
+  `tests/lnurl-closed.test.ts`.
+- Refusal reason `lnurl_closed`, shown under Turned away in the watch as "New
+  LNURL code, not name@wallet".
+- `error.lnurlClosed` in all five languages. It marks the address field.
+
+### Changed
+- The drink card shows no stats. The "No Lightning address yet?" line goes as
+  soon as there is a usable address in the field, instead of only for a known
+  drinker.
+- The FAQ answer on amounts gives the jackpot chance at 16,000, 50,000 and
+  100,000 sats, and says a first drink cannot win it. That rule dates from
+  1.5.0 and was only ever in the changelog. `tests/faucet-jackpot.test.ts`
+  fails if the odds move and the FAQ does not.
+- The pour popup is the amount, who it went to, the streak and the invite link.
+  The sip boost, jackpot odds, total claimed, tier and badge icons moved out;
+  all of them are in the stats box, and "Jackpot +22.0%" could be taken for a
+  22% chance. The Legacy, 500th and 1,000th pour lines are gone too: they came
+  back on every drink, not only the one that earned the badge.
+- FAQ in all five languages: the wallets answer states the rule, and the
+  Phoenix answer no longer offers LNURL as an alternative.
+- README: the address rule, the first-drink jackpot rule, the odds and the stats
+  box.
+- `APP_VERSION` is `1.8.0`.
+
+### Fixed
+- The candle, lantern and shield beside a message in the pour popup kept
+  shrinking when the text wrapped on a phone. They hold their size now.
+
+### Removed
+- `claim.streak`, `pour.sipBoost`, `pour.boost`, `pour.remain`,
+  `pour.legacyLine`, `pour.foundIt` and `pour.thousand`. Nothing else used them.
+
+### Unchanged on purpose
+- The jackpot odds. Only what players are told about them changed.
+- A keeper streak restore does not write `longest_streak`. The next paid pour
+  does, so a mistyped number corrected before then leaves no trace.
+- The pour popup still says so on the pour that earns a candle, a lantern or a
+  grace day, or that spends one.
+- Fills. An LNURL code can still fill the spring.
+- Terms. They already say Lightning addresses only.
+- Limits per connection, the farm cap, the puzzle and the first-drink share.
+
+### Rejected
+- Decoding LNURL codes and counting the same wallet once. With new codes
+  refused, an altered copy of an old one is refused too, so there is nothing
+  left for it to catch.
+- A daily cap per wallet host. Wallet of Satoshi and Blink each serve a large
+  share of real drinkers from one host, so it would hit them first.
 
 ## [1.7.9] - 2026-12-14
 

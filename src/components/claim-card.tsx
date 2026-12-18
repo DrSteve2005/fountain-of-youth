@@ -11,12 +11,7 @@ import {
   Shield,
   Zap,
 } from "lucide-react";
-import {
-  AnimalBadge,
-  GuideIcon,
-  JackOLantern,
-  Marks,
-} from "@/components/leaderboard";
+import { GuideIcon, JackOLantern } from "@/components/leaderboard";
 import { CandleIcon } from "@/components/candle-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,15 +21,12 @@ import {
   USERNAME_KEY,
   boardLabel,
   classifyDestination,
-  formatSats,
   guideTier,
-  HALLOW_STREAK_DAYS,
   inviteUrl,
   isClaimableLightning,
   isHallowSeason,
   isXmasSeason,
   nextGuideLevel,
-  XMAS_STREAK_DAYS,
   type ClaimOk,
 } from "@/lib/faucet";
 import { addressFieldInvalid } from "@/lib/i18n/copy";
@@ -58,7 +50,7 @@ type ClaimCardProps = {
 /**
  * The drinker's own invite link, with how far the Guide badge has come.
  * Shown only once an address has drunk, because the code lives on its row.
- * `compact` is one line for the everyday drink card and pour popup; the full
+ * `compact` is one line for the stats box and everyday pour popup; the full
  * box is for the first pour, when the link is new and needs explaining.
  */
 export function InviteLink({
@@ -333,67 +325,10 @@ export function ClaimCard({
           </label>
         </div>
 
-        {claimable && drinker?.found ? (
-          <div className="space-y-1.5">
-            <p className="flex items-start gap-2 text-sm text-gold">
-              <Flame className="mt-0.5 size-4 shrink-0" aria-hidden />
-              <span>
-                {drinker.streak > 0
-                  ? t("claim.streak", {
-                      n: drinker.streak,
-                      sip: drinker.payoutBoostPct.toFixed(0),
-                      boost: drinker.jackpotBoostPct.toFixed(1),
-                    })
-                  : t("claim.streakWaiting")}
-              </span>
-            </p>
-            <p className="flex flex-wrap items-center gap-2">
-              <AnimalBadge tier={drinker.tier} compact />
-              <Marks
-                legacy={drinker.legacy}
-                pour500={drinker.pour500}
-                pour1000={drinker.pour1000}
-                hallow={drinker.hallow}
-                xmas={drinker.xmas}
-                referrals={drinker.referrals}
-              />
-              {isHallowSeason() &&
-              !drinker.hallow &&
-              drinker.hallowDays > 0 &&
-              drinker.hallowDays < HALLOW_STREAK_DAYS ? (
-                <span className="inline-flex items-center gap-1 text-xs text-gold">
-                  <JackOLantern className="size-3.5" />
-                  {t("hallow.progress", { n: drinker.hallowDays })}
-                </span>
-              ) : null}
-              {isXmasSeason() &&
-              !drinker.xmas &&
-              drinker.xmasDays > 0 &&
-              drinker.xmasDays < XMAS_STREAK_DAYS ? (
-                <span className="inline-flex items-center gap-1 text-xs text-gold">
-                  <CandleIcon className="size-3.5" />
-                  {t("xmas.progress", { n: drinker.xmasDays })}
-                </span>
-              ) : null}
-            </p>
-            {drinker.graceToken ? (
-              <p className="flex items-center gap-1.5 text-xs text-gold">
-                <Shield className="size-3.5" aria-hidden />
-                {t("claim.graceReady")}
-              </p>
-            ) : null}
-            {drinker.refCode ? (
-              <InviteLink
-                code={drinker.refCode}
-                referrals={drinker.referrals}
-                compact
-              />
-            ) : null}
-          </div>
-        ) : (
-          // Anyone without a drinking history gets the one thing they can act
-          // on. The streak and grace-day lines that used to sit here explained
-          // a day counter to someone who has no way to receive a sat yet.
+        {claimable ? null : (
+          // Until there is an address in the field, the one thing to offer is a
+          // way to get one. A returning drinker's numbers are in the header,
+          // behind StatsToggle: this card is an address, a name and a button.
           <p className="text-xs text-subtle">
             {t("claim.noWallet")}{" "}
             <Link
@@ -519,6 +454,11 @@ export function ClaimCard({
   );
 }
 
+/**
+ * The card after a pour: what came out, who got it, the streak, and the invite
+ * link. Totals, tier and badges live in StatsToggle. A badge is named here only
+ * on the pour that earned it.
+ */
 export function PourSuccess({
   pour,
   onDismiss,
@@ -563,69 +503,31 @@ export function PourSuccess({
           </span>
           .
         </p>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-gold/15 px-2.5 py-1 text-xs font-medium text-gold">
-            <Flame className="size-3.5" aria-hidden />
-            {t("pour.day", { n: pour.streak })}
-          </span>
-          <AnimalBadge tier={pour.animalTier} />
-          <Marks
-            legacy={pour.legacy}
-            legacyRank={pour.legacyRank}
-            pour500={pour.pour500}
-            pour1000={pour.pour1000}
-            hallow={pour.hallow}
-            xmas={pour.xmas}
-            referrals={pour.referrals}
-          />
-          {pour.payoutBoostPct > 0 ? (
-            <span className="text-xs text-subtle">
-              {t("pour.sipBoost", { sip: pour.payoutBoostPct.toFixed(0) })}
-            </span>
-          ) : null}
-          {pour.jackpotBoostPct > 0 ? (
-            <span className="text-xs text-subtle">
-              {t("pour.boost", { boost: pour.jackpotBoostPct.toFixed(1) })}
-            </span>
-          ) : null}
-        </div>
-        {pour.drinks > 1 ? (
-          <p className="mt-3 text-sm text-subtle">
-            {t("pour.remain", {
-              claimed: formatSats(pour.totalSats, locale),
-            })}
-          </p>
-        ) : null}
+        <p className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-gold/15 px-2.5 py-1 text-xs font-medium text-gold">
+          <Flame className="size-3.5" aria-hidden />
+          {t("pour.day", { n: pour.streak })}
+        </p>
         {pour.usedGrace ? (
           <p className="mt-2 flex items-center gap-1.5 text-sm text-gold">
-            <Shield className="size-3.5" aria-hidden />
+            <Shield className="size-3.5 shrink-0" aria-hidden />
             {t("pour.graceUsed")}
           </p>
         ) : null}
         {pour.earnedGrace ? (
           <p className="mt-2 flex items-center gap-1.5 text-sm text-gold">
-            <Shield className="size-3.5" aria-hidden />
+            <Shield className="size-3.5 shrink-0" aria-hidden />
             {t("pour.graceEarned")}
           </p>
         ) : null}
-        {pour.legacy ? (
-          <p className="mt-2 text-sm text-gold">{t("pour.legacyLine")}</p>
-        ) : null}
-        {pour.pour500 ? (
-          <p className="mt-2 text-sm text-gold">{t("pour.foundIt")}</p>
-        ) : null}
-        {pour.pour1000 ? (
-          <p className="mt-2 text-sm text-gold">{t("pour.thousand")}</p>
-        ) : null}
         {pour.earnedHallow ? (
           <p className="mt-2 flex items-center gap-1.5 text-sm text-gold">
-            <JackOLantern className="size-4" />
+            <JackOLantern className="size-4 shrink-0" />
             {t("pour.hallow")}
           </p>
         ) : null}
         {pour.earnedXmas ? (
           <p className="mt-2 flex items-center gap-1.5 text-sm text-gold">
-            <CandleIcon className="size-4" />
+            <CandleIcon className="size-4 shrink-0" />
             {t("pour.xmas")}
           </p>
         ) : null}
