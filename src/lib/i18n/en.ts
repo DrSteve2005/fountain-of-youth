@@ -344,6 +344,8 @@ export const en: Dict = {
     "The spring has paid enough first drinks today. Come back tomorrow, or drink from one that already knows it.",
   "error.lnurlClosed":
     "New drinkers need a Lightning address like you@wallet.com. Your wallet shows one under Receive.",
+  "error.hostBanned":
+    "Drinks to this wallet's domain are paused: too many new addresses came from it. Use another wallet, or write to the keeper under Feedback.",
   "error.puzzleLight": "The puzzle was too light. Try the pour again.",
   "error.resting": "The fountain is resting until tomorrow.",
   "error.course": "Today's spring has run its course. Come back tomorrow.",

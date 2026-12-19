@@ -28,7 +28,9 @@ import {
   createDeposit,
   createPublicTip,
   disconnectWallet,
+  banWalletHost,
   forgiveFarmLine,
+  liftWalletHost,
   getFaucetState,
   getKeeperWatch,
   getWalletStatus,
@@ -48,6 +50,7 @@ import {
   KEEPER_SESSION_KEY,
   clearRefCode,
   formatSats,
+  type HOST_BAN_HOURS,
   getOrCreateClaimToken,
   hallowNightsLeft,
   isHallowSeason,
@@ -126,6 +129,7 @@ function Home() {
   const [gateError, setGateError] = useState<string | null>(null);
   const [keeperLockMs, setKeeperLockMs] = useState(0);
   const [forgivingTag, setForgivingTag] = useState<string | null>(null);
+  const [hostBusy, setHostBusy] = useState<string | null>(null);
   const [deposit, setDeposit] = useState<DepositInvoice | null>(null);
   const [fillOpen, setFillOpen] = useState(false);
   const [fillError, setFillError] = useState<string | null>(null);
@@ -450,6 +454,46 @@ function Home() {
       setForgivingTag(null);
       toast.error("Could not forgive that line.");
     },
+  });
+
+  const banHostMutation = useMutation({
+    mutationFn: ({
+      host,
+      hours,
+    }: {
+      host: string;
+      hours: (typeof HOST_BAN_HOURS)[number];
+    }) => {
+      setHostBusy(host);
+      return banWalletHost({ data: { keeperToken, host, hours } });
+    },
+    onSuccess: async (result) => {
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(`${result.host} is banned until ${result.until.slice(0, 16).replace("T", " ")} UTC.`);
+      await queryClient.invalidateQueries({ queryKey: ["keeper-watch", "keeper"] });
+    },
+    onError: () => toast.error("Could not ban that domain."),
+    onSettled: () => setHostBusy(null),
+  });
+
+  const liftHostMutation = useMutation({
+    mutationFn: (host: string) => {
+      setHostBusy(host);
+      return liftWalletHost({ data: { keeperToken, host } });
+    },
+    onSuccess: async (result) => {
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(`${result.host} can drink again.`);
+      await queryClient.invalidateQueries({ queryKey: ["keeper-watch", "keeper"] });
+    },
+    onError: () => toast.error("Could not lift that ban."),
+    onSettled: () => setHostBusy(null),
   });
 
   // Rotation takes the current phrase, not the session token: a token lifted
@@ -865,6 +909,9 @@ function Home() {
               pending={watchQuery.isLoading}
               forgiving={forgivingTag}
               onForgive={(tag) => forgiveLineMutation.mutate(tag)}
+              hostBusy={hostBusy}
+              onBanHost={(host, hours) => banHostMutation.mutate({ host, hours })}
+              onLiftHost={(host) => liftHostMutation.mutate(host)}
             />
             <div className="mt-4">
               <KeeperStreakRestore keeperToken={keeperToken} />

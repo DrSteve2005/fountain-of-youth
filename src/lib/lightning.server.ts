@@ -552,6 +552,15 @@ function decodeLnurl(lnurl: string): string {
   return new TextDecoder().decode(bytes);
 }
 
+/** The host a raw LNURL code leads to, or null when it does not decode to a link. */
+export function lnurlHost(lnurl: string): string | null {
+  try {
+    return new URL(decodeLnurl(lnurl.trim())).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function lnurlPayInvoice(
   destination: string,
   amountSats: number,

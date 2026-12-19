@@ -351,6 +351,8 @@ export const sv: Dict = {
     "Källan har betalat ut nog med första klunkar i dag. Kom tillbaka i morgon, eller drick från en adress som redan känner den.",
   "error.lnurlClosed":
     "Nya drickare behöver en Lightning-adress som du@wallet.com. Din plånbok visar den under Ta emot.",
+  "error.hostBanned":
+    "Klunkar till den här plånbokens domän är pausade: för många nya adresser kom därifrån. Använd en annan plånbok, eller skriv till väktaren under Feedback.",
   "error.puzzleLight": "Pusslet var för lätt. Försök med klunken igen.",
   "error.resting": "Fontänen vilar till i morgon.",
   "error.course": "Dagens källa har runnit ut. Kom tillbaka i morgon.",

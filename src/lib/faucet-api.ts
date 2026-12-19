@@ -22,8 +22,11 @@ import {
   TIP_COOLDOWN_MS,
   animalTier,
   asPourTier,
+  banDomain,
   classifyDestination,
   donorTier,
+  HOST_BAN_HOURS,
+  HOST_SETTLED_MS,
   isBareLnurl,
   isClaimableLightning,
   LNURL_KNOWN_BEFORE,
@@ -39,6 +42,8 @@ import {
   type KeeperWatch,
   type WatchCluster,
   type WatchDay,
+  type WatchHost,
+  type WatchHostBan,
   type WatchPour,
   type WatchRefusal,
   streakBoardSince,
@@ -530,6 +535,7 @@ async function ensureSchemaOnce(sql: Sql): Promise<void> {
     await ensureFillBlockSchema(sql);
     await ensureFarmForgiveSchema(sql);
     await ensureRefusalSchema(sql);
+    await ensureHostBanSchema(sql);
     await ensureKeeperAttemptSchema(sql);
     await ensurePaidPoursOnly(sql);
   })().catch((err) => {
@@ -2736,6 +2742,7 @@ type RefusalReason =
   | "farm_closed"
   | "fresh_closed"
   | "lnurl_closed"
+  | "host_banned"
   | "ip_day_limit"
   | "dest_day_limit"
   | "token_cooldown"
@@ -2770,6 +2777,22 @@ async function ensureFarmForgiveSchema(sql: Sql): Promise<void> {
     )
   `);
 }
+
+/**
+ * Wallet domains the keeper has closed for a while. One row per domain, keyed
+ * by `banDomain`, so its subdomains are closed with it. A row past `until` is
+ * an expired ban and closes nothing. See `migrations/0036_host_bans.sql`.
+ */
+async function ensureHostBanSchema(sql: Sql): Promise<void> {
+  await sql.query(`
+    create table if not exists faucet_host_bans (
+      host text primary key,
+      banned_at timestamptz not null default now(),
+      until timestamptz not null
+    )
+  `);
+}
+
 const FRESH_CLOSED =
   "The spring has paid enough first drinks today. Come back tomorrow, or drink from one that already knows it.";
 
@@ -2806,6 +2829,32 @@ async function lnurlClosed(
     `
   )[0];
   return !row?.known;
+}
+
+const HOST_BANNED =
+  "Drinks to this wallet's domain are paused: too many new addresses came from it. Use another wallet, or write to the keeper under Feedback.";
+
+/**
+ * True while the keeper has this address's wallet domain closed. Old names on
+ * it are closed too: yesterday's farmed address is today's regular. A raw LNURL
+ * code is decoded first, so an old one cannot lead to a closed domain unseen.
+ */
+async function hostBanned(sql: Sql, destination: string): Promise<boolean> {
+  const dest = destination.trim();
+  const lightning = await import("@/lib/lightning.server");
+  const host = isBareLnurl(dest)
+    ? lightning.lnurlHost(dest)
+    : dest.slice(dest.lastIndexOf("@") + 1);
+  const domain = host ? banDomain(host) : null;
+  if (!domain) return false;
+  const row = (
+    await sql<{ n: number }>`
+      select 1 as n from faucet_host_bans
+      where host = ${domain} and until > now()
+      limit 1
+    `
+  )[0];
+  return Boolean(row);
 }
 
 async function freshPaidSats(sql: Sql, dayStart: Date): Promise<number> {
@@ -2909,6 +2958,10 @@ export const createChallenge = createServerFn({ method: "POST" })
           `dest:${destination.toLowerCase()}`,
         );
         // Asked before the puzzle, so nobody solves one only to be refused.
+        if (await hostBanned(sql, destination)) {
+          await noteRefusal(sql, "host_banned");
+          return { ok: false, error: HOST_BANNED };
+        }
         if (await lnurlClosed(sql, destination, destHash)) {
           await noteRefusal(sql, "lnurl_closed");
           return { ok: false, error: LNURL_CLOSED };
@@ -3032,8 +3085,12 @@ export const claimSats = createServerFn({ method: "POST" })
     const ipHash = await lightning.sha256Hex(`ip:${ip}`);
     const tokenHash = await hashToken(data.claimToken);
     const dayStart = utcDayStart();
-    // The check that counts. The one in createChallenge is a courtesy: a script
-    // can ask for a puzzle without naming an address.
+    // The checks that count. The ones in createChallenge are a courtesy: a
+    // script can ask for a puzzle without naming an address.
+    if (await hostBanned(sql, data.destination)) {
+      await noteRefusal(sql, "host_banned");
+      return { ok: false, error: HOST_BANNED };
+    }
     if (await lnurlClosed(sql, data.destination, destHash)) {
       await noteRefusal(sql, "lnurl_closed");
       return { ok: false, error: LNURL_CLOSED };
@@ -3747,6 +3804,76 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
       window: Number(row.window),
     }));
 
+    // Counted from the mask, which keeps the host of a name@host address. An
+    // address sits on one host, so adding up a domain's subdomains counts
+    // nobody twice.
+    const settledBefore = new Date(Date.now() - HOST_SETTLED_MS);
+    const hostRows = await sql<{
+      host: string;
+      today: number;
+      fresh: number;
+      pours: number;
+      addresses: number;
+      settled: number;
+    }>`
+      with firsts as (
+        select destination_hash, min(created_at) as first_at
+        from faucet_claims
+        where paid = true and destination_hash is not null
+        group by 1
+      )
+      select
+        lower(split_part(c.destination_mask, '@', 2)) as host,
+        (count(*) filter (where c.created_at >= ${dayStart}))::int as today,
+        (count(distinct c.destination_hash)
+          filter (where f.first_at >= ${dayStart}))::int as fresh,
+        count(*)::int as pours,
+        count(distinct c.destination_hash)::int as addresses,
+        (count(distinct c.destination_hash)
+          filter (where f.first_at < ${settledBefore}))::int as settled
+      from faucet_claims c
+      join firsts f on f.destination_hash = c.destination_hash
+      where c.paid = true
+        and c.created_at >= ${since}
+        and c.destination_mask like '%@%'
+      group by 1
+    `;
+    const byDomain = new Map<string, WatchHost>();
+    for (const row of hostRows) {
+      const host = banDomain(String(row.host));
+      if (!host) continue;
+      const sum = byDomain.get(host) ?? {
+        host,
+        today: 0,
+        fresh: 0,
+        pours: 0,
+        addresses: 0,
+        settled: 0,
+      };
+      sum.today += Number(row.today);
+      sum.fresh += Number(row.fresh);
+      sum.pours += Number(row.pours);
+      sum.addresses += Number(row.addresses);
+      sum.settled += Number(row.settled);
+      byDomain.set(host, sum);
+    }
+    const hosts = [...byDomain.values()]
+      .sort(
+        (a, b) =>
+          b.today - a.today || b.pours - a.pours || a.host.localeCompare(b.host),
+      )
+      .slice(0, 12);
+    const banRows = await sql<{ host: string; until: Date | string }>`
+      select host, until from faucet_host_bans
+      where until > now()
+      order by banned_at desc
+      limit 100
+    `;
+    const hostBans: WatchHostBan[] = banRows.map((row) => ({
+      host: String(row.host),
+      until: new Date(row.until).toISOString(),
+    }));
+
     const head = days[0];
     return {
       ok: true,
@@ -3758,6 +3885,8 @@ export const getKeeperWatch = createServerFn({ method: "POST" })
       today: todayList,
       clusters: [...clustered.values()].slice(0, 12),
       refusals,
+      hosts,
+      hostBans,
     };
   });
 
@@ -3976,6 +4105,64 @@ export const forgiveFarmLine = createServerFn({ method: "POST" })
             ? forgivenAt.toISOString()
             : new Date(forgivenAt ?? Date.now()).toISOString(),
       };
+    },
+  );
+
+/**
+ * Close a wallet domain, subdomains and old names included, for one of the
+ * lengths in HOST_BAN_HOURS. Banning it again starts the time over. It ends by
+ * itself.
+ */
+export const banWalletHost = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      ...KEEPER_CREDENTIAL,
+      host: z.string().trim().min(4).max(200),
+      hours: z.literal(HOST_BAN_HOURS),
+    }),
+  )
+  .handler(
+    async ({
+      data,
+    }): Promise<
+      { ok: true; host: string; until: string } | { ok: false; error: string }
+    > => {
+      const keeperCheck = await keeperGate(data);
+      if (!keeperCheck.ok) {
+        return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
+      }
+      const host = banDomain(data.host);
+      if (!host) return { ok: false, error: "That is not a wallet domain." };
+      const sql = await getSql();
+      await ensureSchemaOnce(sql);
+      const until = new Date(Date.now() + data.hours * 3_600_000);
+      await sql`
+        insert into faucet_host_bans (host, banned_at, until)
+        values (${host}, now(), ${until})
+        on conflict (host) do update set banned_at = now(), until = excluded.until
+      `;
+      return { ok: true, host, until: until.toISOString() };
+    },
+  );
+
+/** Open a banned wallet domain again before its days are up. */
+export const liftWalletHost = createServerFn({ method: "POST" })
+  .validator(
+    z.object({ ...KEEPER_CREDENTIAL, host: z.string().trim().min(4).max(200) }),
+  )
+  .handler(
+    async ({
+      data,
+    }): Promise<{ ok: true; host: string } | { ok: false; error: string }> => {
+      const keeperCheck = await keeperGate(data);
+      if (!keeperCheck.ok) {
+        return { ok: false, error: keeperCheck.error ?? "Not the keeper." };
+      }
+      const host = data.host.toLowerCase();
+      const sql = await getSql();
+      await ensureSchemaOnce(sql);
+      await sql`delete from faucet_host_bans where host = ${host}`;
+      return { ok: true, host };
     },
   );
 

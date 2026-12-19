@@ -19,6 +19,8 @@ const ERROR_EN: Record<string, string> = {
     "error.freshClosed",
   "New drinkers need a Lightning address like you@wallet.com. Your wallet shows one under Receive.":
     "error.lnurlClosed",
+  "Drinks to this wallet's domain are paused: too many new addresses came from it. Use another wallet, or write to the keeper under Feedback.":
+    "error.hostBanned",
   "The puzzle was too light. Try the pour again.": "error.puzzleLight",
   "The fountain is resting until tomorrow.": "error.resting",
   "Today's spring has run its course. Come back tomorrow.": "error.course",
@@ -83,6 +85,7 @@ const ADDRESS_FIELD = new Set([
   "That Lightning address was not found. Check it and try again.",
   "That LNURL is not valid.",
   "New drinkers need a Lightning address like you@wallet.com. Your wallet shows one under Receive.",
+  "Drinks to this wallet's domain are paused: too many new addresses came from it. Use another wallet, or write to the keeper under Feedback.",
 ]);
 
 /** Only a bad address paints the field. A dry spring or a silent host does not. */

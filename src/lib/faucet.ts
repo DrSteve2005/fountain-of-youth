@@ -55,7 +55,7 @@ export const REF_TTL_MS = 30 * 86_400_000;
  * Not the version of the terms or the privacy notice: those carry their own,
  * paired with an effective date, and must only move when the text does.
  */
-export const APP_VERSION = "1.8.0";
+export const APP_VERSION = "1.8.1";
 
 export const SITE_ORIGIN = "https://getfountainofyouth.net";
 /**
@@ -337,6 +337,26 @@ export type WatchCluster = {
   forgivenAt: string | null;
 };
 
+/** One wallet domain in the watch, with its subdomains folded in. */
+export type WatchHost = {
+  host: string;
+  /** Paid pours since 00:00 UTC. */
+  today: number;
+  /** Addresses that had their first paid pour today. */
+  fresh: number;
+  /** Paid pours and distinct addresses over the same fourteen days. */
+  pours: number;
+  addresses: number;
+  /** Of those addresses, the ones first paid over HOST_SETTLED_MS ago. */
+  settled: number;
+};
+
+/** A wallet domain the keeper has closed, and when it opens again. */
+export type WatchHostBan = {
+  host: string;
+  until: string;
+};
+
 export type KeeperWatch = {
   ok: true;
   pours: number;
@@ -348,6 +368,10 @@ export type KeeperWatch = {
   clusters: WatchCluster[];
   /** Refused pours by reason: today, and over the same fourteen days. */
   refusals: WatchRefusal[];
+  /** Busiest wallet domains first. Raw LNURL codes hide theirs and are left out. */
+  hosts: WatchHost[];
+  /** Bans still running, newest first. */
+  hostBans: WatchHostBan[];
 };
 
 export type DepositInvoice = {
@@ -1497,6 +1521,45 @@ export function isBareLnurl(raw: string): boolean {
  * watch shows the run began on an earlier day.
  */
 export const LNURL_KNOWN_BEFORE = new Date("2026-12-18T00:00:00.000Z");
+
+/**
+ * How long the keeper can close a wallet domain for, in hours. The short ones
+ * are for a big wallet with real drinkers on it: six hours never covers a whole
+ * UTC day, so nobody has to lose a streak, and a day covers one at most. A
+ * script only waits a short ban out, so a farmer's own domain gets the long one.
+ */
+export const HOST_BAN_HOURS = [6, 24, 720] as const;
+
+export function hostBanLabel(hours: number): string {
+  if (hours < 24) return `${hours} hours`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "1 day" : `${days} days`;
+}
+/** An address first paid longer ago than this counts as settled in the watch. */
+export const HOST_SETTLED_MS = 7 * 86_400_000;
+
+/** `co.uk`, `com.br`: the name somebody owns is one label further left. */
+const SECOND_LEVEL = new Set(["ac", "co", "com", "edu", "gov", "net", "org"]);
+/** Hosts that rent out subdomains, so each one is a different owner. */
+const SHARED_HOSTS = new Set(["lnbits.com"]);
+
+/**
+ * The part of a wallet's host that somebody has to own. Subdomains are free and
+ * endless for whoever holds the domain, so `a.wallet.com` and `b.wallet.com`
+ * both come back as `wallet.com`, and a ban on one is a ban on all of them.
+ * Null for anything that is not a domain name a person could hold.
+ */
+export function banDomain(rawHost: string): string | null {
+  const host = rawHost.trim().toLowerCase().replace(/\.+$/, "");
+  if (host.length > 200 || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) return null;
+  const labels = host.split(".");
+  if (labels.some((label) => !label)) return null;
+  const [second = "", top = ""] = labels.slice(-2);
+  const registry = top.length === 2 && SECOND_LEVEL.has(second);
+  if (registry && labels.length === 2) return null;
+  const keep = registry || SHARED_HOSTS.has(`${second}.${top}`) ? 3 : 2;
+  return labels.slice(-keep).join(".");
+}
 
 export function maskDestination(raw: string, kind: DestinationKind): string {
   const s = raw.trim();

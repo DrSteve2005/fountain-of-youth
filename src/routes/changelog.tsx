@@ -10,11 +10,26 @@ export const Route = createFileRoute("/changelog")({
 
 function ChangelogPage() {
   return (
-    <LegalPage kicker="the spring" title="Changelog" updated="18 December 2026">
+    <LegalPage kicker="the spring" title="Changelog" updated="19 December 2026">
       <p>
         What changed in public. No commit noise. The fountain is still a
         fountain.
       </p>
+
+      <LegalSection title="1.8.1 — 19 December 2026">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            Same pours, same bands, same odds, same jackpot, same streaks, same
+            badges.
+          </li>
+          <li>
+            Added ban hammer: the keeper can now pause drinks to a wallet&apos;s domain, for 6
+            hours up to 30 days, when someone uses it to farm new addresses. It leaves more
+            sips for real people. If your wallet gets caught in it, the card
+            says so, and you can write to the keeper.
+          </li>
+        </ul>
+      </LegalSection>
 
       <LegalSection title="1.8.0 — 18 December 2026">
         <ul className="list-disc space-y-1 pl-5">

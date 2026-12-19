@@ -1,10 +1,17 @@
-import { formatSats, type KeeperWatch } from "@/lib/faucet";
+import { useState } from "react";
+import {
+  HOST_BAN_HOURS,
+  formatSats,
+  hostBanLabel,
+  type KeeperWatch,
+} from "@/lib/faucet";
 
 /** Plain words for the reasons `noteRefusal` writes. */
 const REFUSAL_LABELS: Record<string, string> = {
   farm_closed: "New address on a busy line",
   fresh_closed: "First drinks spent for the day",
   lnurl_closed: "New LNURL code, not name@wallet",
+  host_banned: "Banned wallet domain",
   ip_day_limit: "Connection's two a day",
   dest_day_limit: "Address already drank today",
   token_cooldown: "Device still recharging",
@@ -30,6 +37,9 @@ export function KeeperWatch({
   pending,
   onForgive,
   forgiving = null,
+  onBanHost,
+  onLiftHost,
+  hostBusy = null,
 }: {
   watch: KeeperWatch | null;
   pending: boolean;
@@ -37,11 +47,22 @@ export function KeeperWatch({
   onForgive?: (tag: string) => void;
   /** Tag currently in flight, so its own button reads as busy. */
   forgiving?: string | null;
+  /** Close a wallet domain for one of HOST_BAN_HOURS. Keeper only. */
+  onBanHost?: (host: string, hours: (typeof HOST_BAN_HOURS)[number]) => void;
+  /** Open a banned wallet domain early. */
+  onLiftHost?: (host: string) => void;
+  /** Domain currently in flight, so its own button reads as busy. */
+  hostBusy?: string | null;
 }) {
+  // A ban takes a second tap, next to what it would cost.
+  const [askHost, setAskHost] = useState<string | null>(null);
   const days = watch?.days ?? [];
   const today = watch?.today ?? [];
   const clusters = watch?.clusters ?? [];
   const refusals = watch?.refusals ?? [];
+  const hostBans = watch?.hostBans ?? [];
+  const banned = new Set(hostBans.map((ban) => ban.host));
+  const hosts = (watch?.hosts ?? []).filter((row) => !banned.has(row.host));
 
   return (
     <section className="rounded-xl bg-surface p-4 shadow-[var(--shadow-border)] sm:p-5">
@@ -100,6 +121,109 @@ export function KeeperWatch({
             </tbody>
           </table>
         </div>
+      </div>
+
+      <div className="mt-5">
+        <p className="text-sm font-medium text-fg">Wallet domains</p>
+        <p className="mt-1 text-xs text-subtle">
+          Where the pours went, busiest today first. A farmer can have endless
+          names and connections, but a new domain costs money. A ban closes the
+          domain, its subdomains and the names that already drank there, then
+          ends by itself. Go long on a farmer&apos;s own domain, since a script
+          waits a short ban out. Go short on a wallet real people use.
+        </p>
+        {hostBans.length > 0 ? (
+          <ul className="mt-3 divide-y divide-line rounded-md bg-surface-2 px-3">
+            {hostBans.map((ban) => (
+              <li
+                key={ban.host}
+                className="flex items-center justify-between gap-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="break-all font-mono text-sm text-fg">{ban.host}</p>
+                  <p className="text-xs text-subtle">
+                    Banned until {day(ban.until)} {clock(ban.until)} UTC
+                  </p>
+                </div>
+                {onLiftHost ? (
+                  <button
+                    type="button"
+                    onClick={() => onLiftHost(ban.host)}
+                    disabled={hostBusy === ban.host}
+                    aria-label={`Lift the ban on ${ban.host}`}
+                    className="min-h-10 shrink-0 rounded-md bg-surface px-3 text-xs font-medium text-muted transition-colors hover:text-fg disabled:opacity-50"
+                  >
+                    {hostBusy === ban.host ? "Lifting…" : "Lift"}
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {hosts.length === 0 ? (
+          <p className="mt-3 text-sm text-subtle">
+            {pending ? "Reading the book…" : "No wallet domain in this window."}
+          </p>
+        ) : (
+          <ul className="mt-2 divide-y divide-line">
+            {hosts.map((row) => (
+              <li key={row.host} className="py-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="break-all font-mono text-sm text-gold">{row.host}</p>
+                    <p className="mt-0.5 text-xs tabular-nums text-muted">
+                      {row.today} today · {row.fresh} new · {row.pours} in 14d
+                    </p>
+                  </div>
+                  {onBanHost && askHost !== row.host ? (
+                    <button
+                      type="button"
+                      onClick={() => setAskHost(row.host)}
+                      disabled={hostBusy === row.host}
+                      aria-label={`Ban ${row.host}`}
+                      className="min-h-10 shrink-0 rounded-md bg-surface-2 px-3 text-xs font-medium text-muted transition-colors hover:text-fg disabled:opacity-50"
+                    >
+                      {hostBusy === row.host ? "Banning…" : "Ban"}
+                    </button>
+                  ) : null}
+                </div>
+                {onBanHost && askHost === row.host ? (
+                  <div className="mt-2 rounded-md bg-surface-2 p-3">
+                    <p className="text-xs text-fg">
+                      {row.settled === 0
+                        ? `None of its ${row.addresses} addresses is older than a week.`
+                        : `${row.settled} of its ${row.addresses} addresses ${row.settled === 1 ? "is" : "are"} older than a week. Those look like real drinkers, and a long ban costs them their streak.`}
+                    </p>
+                    <p className="mt-2 text-xs text-subtle">Ban it for</p>
+                    <div className="mt-1.5 flex flex-wrap gap-2">
+                      {HOST_BAN_HOURS.map((hours) => (
+                        <button
+                          key={hours}
+                          type="button"
+                          onClick={() => {
+                            setAskHost(null);
+                            onBanHost(row.host, hours);
+                          }}
+                          aria-label={`Ban ${row.host} for ${hostBanLabel(hours)}`}
+                          className="min-h-10 rounded-md bg-gold px-3 text-xs font-medium text-bg"
+                        >
+                          {hostBanLabel(hours)}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setAskHost(null)}
+                        className="min-h-10 rounded-md px-2 text-xs font-medium text-muted hover:text-fg"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="mt-5">
