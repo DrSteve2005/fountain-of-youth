@@ -356,6 +356,8 @@ export const de: Dict = {
     "Die Quelle hat heute genug erste Schlucke ausgezahlt. Komm morgen wieder oder trink mit einer Adresse, die sie schon kennt.",
   "error.lnurlClosed":
     "Für den ersten Schluck brauchst du eine Lightning-Adresse wie du@wallet.com. Deine Wallet zeigt sie unter Empfangen.",
+  "error.hostBanned":
+    "Schlucke an die Domain dieser Wallet sind pausiert: Von dort kamen zu viele neue Adressen. Nimm eine andere Wallet oder schreib dem Hüter unter Feedback.",
   "error.puzzleLight": "Das Rätsel war zu leicht. Versuch den Schluck noch einmal.",
   "error.resting": "Der Brunnen ruht bis morgen.",
   "error.course": "Die Quelle hat für heute ausgeschenkt. Komm morgen wieder.",

@@ -18,6 +18,7 @@ Not a mixer, not a bank, not a business. Just sats for people who want to try Li
 - Invite links: after a first paid drink, each address gets a link with a random code. People who take their first paid drink through it level up the Guide badge (Scout 1, Guide 3, Pathfinder 10, Cartographer 21). Badge only, no extra sats.
 - Anyone can fill the spring with a Lightning invoice (100–10,000 sats, one address per 24 hours).
 - Spam is blocked with a small proof-of-work puzzle in the browser, plus per-address and per-connection limits.
+- The keeper can ban a wallet domain for 6 hours, a day or 30 days, subdomains included, when someone farms new addresses from it.
 - Visitors from sanctioned countries are refused (see `src/lib/geo-block.ts`).
 - English, Spanish, Malay, German and Swedish. A live badge for other sites: iframe `/embed`, or `GET /api/pot` (CORS open).
 

@@ -342,6 +342,8 @@ export const ms: Dict = {
     "Mata air telah membayar cukup minuman pertama hari ini. Kembali esok, atau minum daripada alamat yang sudah mengenalinya.",
   "error.lnurlClosed":
     "Peminum baharu memerlukan alamat Lightning seperti anda@wallet.com. Dompet anda memaparkannya di bawah Receive.",
+  "error.hostBanned":
+    "Minuman ke domain dompet ini dijeda: terlalu banyak alamat baharu datang daripadanya. Guna dompet lain, atau tulis kepada penjaga di Maklum balas.",
   "error.puzzleLight": "Teka-teki terlalu ringan. Cuba tuangan itu semula.",
   "error.resting": "Air pancut berehat sehingga esok.",
   "error.course": "Mata air hari ini sudah habis. Kembali esok.",

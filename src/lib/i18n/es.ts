@@ -342,6 +342,8 @@ export const es: Dict = {
     "El manantial ya pagó bastantes primeros tragos hoy. Vuelve mañana, o bebe desde una que ya lo conozca.",
   "error.lnurlClosed":
     "Para el primer trago hace falta una dirección Lightning como tu@wallet.com. Tu cartera la muestra en Recibir.",
+  "error.hostBanned":
+    "Los tragos al dominio de esta cartera están en pausa: llegaron demasiadas direcciones nuevas desde él. Usa otra cartera o escribe al guardián en Comentarios.",
   "error.puzzleLight": "El acertijo era demasiado leve. Prueba el trago otra vez.",
   "error.resting": "La fuente descansa hasta mañana.",
   "error.course": "El manantial de hoy ya corrió su curso. Vuelve mañana.",

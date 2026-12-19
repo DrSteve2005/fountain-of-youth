@@ -20,6 +20,7 @@ noted. File paths are as they were at the time of each release.
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| [1.8.1](#181---2026-12-19) | 2026-12-19 | Added ban hammer: the keeper can ban a wallet domain for 6 hours, a day or 30 days, and the watch counts pours by domain |
 | [1.8.0](#180---2026-12-18) | 2026-12-18 | Stats move to their own box in the header, with a longest streak; new drinkers need a name@host address |
 | [1.7.9](#179---2026-12-14) | 2026-12-14 | A hand-drawn fountain by @GoldfishThumb1, with flowing water and coins that pour while you claim |
 | [1.7.8](#178---2026-12-14) | 2026-12-14 | The pot shows what the wallet can actually pay; tests and translations get their own folders |
@@ -46,6 +47,65 @@ noted. File paths are as they were at the time of each release.
 | [1.4.1](#141---2026-09-03) | 2026-09-03 | Streak boosts and scaled sips |
 | [1.4.0](#140---2026-09-03) | 2026-09-03 | Spanish, embed badge, grace days, dry-day freeze |
 | [1.3](#13---2026-09-01) | 2026-09-01 | Baseline |
+
+## [1.8.1] - 2026-12-19
+
+Added ban hammer. The keeper can close a wallet domain for 6 hours, a day or 30
+days with two taps, and the watch shows which domains the pours went to. No
+change to pours, bands, odds, the jackpot, limits, streaks, badges or the basin.
+
+Within hours of 1.8.0 closing raw LNURL codes on 18 December, 12 of 13
+consecutive pours went to new names on a single domain, each from a different
+connection. Whoever runs a Lightning server has endless names, and connections
+are cheap, so no limit in the gate ever saw the same thing twice. The domain is
+what repeats, and a new one costs money.
+
+### Upgrading
+Migration `0036_host_bans.sql` adds `faucet_host_bans`. The build runs it, and
+boot runs the same DDL, so the order does not matter. Nothing is banned until
+the keeper bans it.
+
+### Security
+- `hostBanned` (`faucet-api.ts`) refuses an address whose domain is banned. It
+  runs in `createChallenge`, before the puzzle, and again in `claimSats`,
+  because a script can ask for a puzzle without naming an address. Names that
+  already drank there are refused too: a farmed address counts as a regular
+  from its second day. An old raw LNURL code is decoded first (`lnurlHost` in
+  `lib/lightning.server.ts`).
+- `banDomain` (`src/lib/faucet.ts`) turns a host into the part somebody has to
+  own, so subdomains, which are free, fall under one ban. It keeps three labels
+  for `co.uk` and the like, and for `lnbits.com`, where every subdomain is a
+  different customer.
+
+### Added
+- "Wallet domains" in the watch: pours today, new addresses today and pours over
+  fourteen days for the twelve busiest domains, with a Ban button. The second
+  tap says how many of the domain's addresses are older than a week, which is
+  what tells a farm from a wallet with real drinkers.
+- `banWalletHost` and `liftWalletHost`, keeper only. A ban lasts one of
+  `HOST_BAN_HOURS` (6, 24 or 720) and ends by itself. Lifting it takes one tap.
+  The long one is for a farmer's own domain: a script waits a short ban out. The
+  short ones are for a wallet with real drinkers on it: six hours never covers a
+  whole UTC day, so it cannot break a streak by itself. A day can cost one.
+- Refusal reason `host_banned`, shown under Turned away as "Banned wallet
+  domain".
+- `error.hostBanned` in all five languages. It names the reason and points to
+  the feedback page.
+- `tests/host-bans.test.ts`.
+
+### Changed
+- `APP_VERSION` is `1.8.1`.
+
+### Unchanged on purpose
+- Streaks on a banned domain are not held. Holding them would hold the farm's
+  too.
+- Fills. A banned domain can still fill the spring.
+- Privacy. A ban stores a domain and two dates, no address and no connection.
+
+### Rejected
+- An automatic cap on unfamiliar domains. It needs a list of known wallets that
+  somebody has to keep up to date, and it turns away a small honest wallet
+  nobody has put on it. A person looking at the table can tell the two apart.
 
 ## [1.8.0] - 2026-12-18
 
